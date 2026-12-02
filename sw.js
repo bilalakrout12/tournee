@@ -1,10 +1,11 @@
 /* Tournée Piscines : fonctionnement hors ligne.
    Change VERSION à chaque mise en ligne d'une nouvelle version de l'appli. */
-const VERSION = 'tournee-v1.1';
+const VERSION = 'tournee-v1.3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' contourne le cache HTTP de GitHub Pages (10 min), sinon une mise à jour peut recopier l'ancienne version.
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -21,7 +22,8 @@ self.addEventListener('fetch', e => {
   if (url.origin === self.location.origin) {
     // Réponse immédiate depuis le cache, mise à jour en arrière-plan quand le réseau est là.
     const key = req.mode === 'navigate' ? './index.html' : req;
-    const fresh = fetch(req).then(async r => {
+    const target = req.mode === 'navigate' ? new URL('./index.html', self.location).href : req.url;
+    const fresh = fetch(target, { cache: 'no-cache' }).then(async r => {
       if (r && r.ok) { const c = await caches.open(VERSION); await c.put(key, r.clone()); }
       return r;
     }).catch(() => null);
