@@ -894,7 +894,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.7';
+const APP_VERSION = '1.7.1';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
