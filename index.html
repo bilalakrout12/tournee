@@ -506,9 +506,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .mchip.on i{box-shadow:0 0 0 2px var(--field),0 0 0 4px var(--fg)}
 .mchip.on span{font-weight:700}
 .mchip:active{background:var(--fill)}
-.weekbar{flex-wrap:nowrap}
-.weeknav{min-width:0}
-.weektitle strong,.weektitle span{white-space:nowrap}
+.weekbar.wk{flex-wrap:nowrap}
+.weekbar.wk .weeknav{flex:1 1 auto;min-width:0}
+.weekbar.wk .weektitle{min-width:0}
+.weekbar.wk .weektitle :is(strong,span){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.weekbar.wk .weekactions{flex:none;flex-wrap:nowrap}
+.monthnav strong{white-space:nowrap}
+.weekactions{min-width:0}
 .callout,.reminders{padding:10px 14px;font-size:.875rem;gap:4px}
 .callout .btn{min-height:34px}
 .toolbar input:not([type=checkbox]):not([type=radio]){flex:1 1 170px;min-width:170px}
@@ -894,7 +898,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1217,7 +1221,7 @@ function viewPlanning() {
   const d0 = L.parse(days[0]), d6 = L.parse(days[6]);
   const range = `${d0.getDate()} ${MONTHS_S[d0.getMonth()]} – ${d6.getDate()} ${MONTHS_S[d6.getMonth()]}`;
   const plus = ic('<path d="M12 5v14M5 12h14"/>');
-  let h = `<div class="weekbar">
+  let h = `<div class="weekbar wk">
     <div class="weeknav"><button class="icon-btn" data-action="week" data-delta="-7" aria-label="Semaine précédente">${ICON.left}</button>
       <div class="weektitle"><strong>Semaine ${L.isoWeek(UI.week)}</strong><span>${range}</span></div>
       <button class="icon-btn" data-action="week" data-delta="7" aria-label="Semaine suivante">${ICON.right}</button></div>
