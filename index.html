@@ -558,6 +558,14 @@ pre.code{margin:0;padding:10px 12px;border-radius:10px;background:var(--field);b
 .gate-seg{max-width:none}
 .gate-msg{background:var(--ok-soft);color:var(--ok);border-radius:10px;padding:10px 12px;font-size:.9375rem}
 .gate-wait{display:grid;justify-items:center;gap:12px;padding:30px 0;color:var(--muted)}
+.gate-alt{display:grid;justify-items:center;gap:2px;text-align:center;color:var(--muted);font-size:.9375rem}
+.gate-link{appearance:none;background:none;border:0;padding:8px 10px;color:var(--fg);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.invlist{display:grid;gap:12px}
+.invrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;border-top:.5px solid var(--line);padding-top:12px}
+.invrow:first-child{border-top:0;padding-top:0}
+.invtxt{min-width:0}
+.invcode{letter-spacing:.04em;font-variant-numeric:tabular-nums}
+#inv-msg{width:100%;font:inherit;font-size:.9375rem;line-height:1.4}
 .gate-foot{color:var(--faint);font-size:.8125rem;text-align:center}
 .spin{width:26px;height:26px;border-radius:50%;border:2.5px solid var(--line-2);border-top-color:var(--fg);animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -1070,7 +1078,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1166,7 +1174,7 @@ const Cloud = (() => {
       fs = fb.firestore();
       try { await fs.enablePersistence({ synchronizeTabs: false }); } catch { }
       au = fb.auth();
-      au.onAuthStateChanged(u => { st.user = u ? { uid: u.uid, email: u.email } : null; st.phase = u ? 'checking' : 'signedout'; st.error = ''; changed(); if (userHook) userHook(st.user); else if (u) release(); });
+      au.onAuthStateChanged(u => { st.user = u ? { uid: u.uid, email: u.email, anon: !!u.isAnonymous } : null; st.phase = u ? 'checking' : 'signedout'; st.error = ''; changed(); if (userHook) userHook(st.user); else if (u) release(); });
     })();
     try { await loadP; } catch (e) { loadP = null; st.phase = 'error'; st.error = e.message || String(e); changed(); throw e; }
   }
@@ -1200,7 +1208,31 @@ const Cloud = (() => {
   }
   function release() { if (!st.user) return; st.phase = 'ready'; changed(); flush(); }
   async function checkMember() { try { await fs.doc(`users/${st.user.uid}/settings/main`).get({ source: 'server' }); return 'yes'; } catch (e) { return e && e.code === 'permission-denied' ? 'no' : 'unknown'; } }
-  async function join(code) { try { await fs.doc(`members/${st.user.uid}`).set({ code, email: st.user.email || '', at: new Date().toISOString() }); return true; } catch (e) { if (e && e.code === 'permission-denied') return false; throw e; } }
+  async function join(code) {
+    try {
+      const now = new Date().toISOString(), b = fs.batch();
+      b.set(fs.doc(`members/${st.user.uid}`), { code, email: st.user.email || '', at: now });
+      b.update(fs.doc(`invites/${code}`), { usedBy: st.user.uid, usedAt: now });
+      await b.commit(); return 'ok';
+    } catch (e) { if (e && (e.code === 'permission-denied' || e.code === 'not-found')) return e.code; throw e; }
+  }
+  async function signInAnon() { await load(); await au.signInAnonymously(); }
+  async function linkEmail(email, pw) {
+    await load();
+    const r = await au.currentUser.linkWithCredential(firebase.auth.EmailAuthProvider.credential(email, pw));
+    st.user = { uid: r.user.uid, email: r.user.email, anon: false }; changed();
+  }
+  async function setMemberEmail(email) { try { await fs.doc(`members/${st.user.uid}`).update({ email }); } catch { } }
+  async function invites() {
+    await load();
+    const [a, m] = await Promise.all([fs.collection('invites').get({ source: 'server' }), fs.collection('members').get({ source: 'server' })]);
+    const mem = {}; m.forEach(d => { mem[d.id] = d.data(); });
+    const out = []; a.forEach(d => { const x = d.data(); out.push({ code: d.id, ...x, member: x.usedBy ? mem[x.usedBy] || null : null }); });
+    return out;
+  }
+  async function addInvite(code, label) { await load(); await fs.doc(`invites/${code}`).set({ label: label || '', usedBy: null, usedAt: null, createdAt: new Date().toISOString() }); }
+  async function delInvite(code) { await load(); await fs.doc(`invites/${code}`).delete(); }
+  async function revoke(uid) { await load(); await fs.doc(`members/${uid}`).delete(); }
   function clearDirty() { dirty = new Set(); saveDirty(); }
   const builtin = () => { const c = cfg(); return !!c && c.apiKey === BUILTIN.apiKey; };
   async function pullAll() {
@@ -1227,42 +1259,51 @@ const Cloud = (() => {
   }
   function errFr(e) {
     const c = (e && e.code) || '';
-    return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/admin-restricted-operation': 'Les inscriptions sont fermées pour le moment.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
+    return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'auth/credential-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'permission-denied': 'Accès refusé par le serveur.', 'unavailable': 'Serveur injoignable : vérifie ta connexion.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/admin-restricted-operation': 'Les inscriptions sont fermées pour le moment.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
   }
-  return { start, load, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, fetchAll, release, checkMember, join, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
+  return { start, load, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, fetchAll, release, checkMember, join, signInAnon, linkEmail, setMemberEmail, invites, addInvite, delInvite, revoke, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
 })();
 
 /* ---------- Accès : compte obligatoire, code d'invitation (projet Firebase intégré) ----------
    Le compte est vérifié une fois en ligne sur ce téléphone, puis l'appli s'ouvre aussi hors ligne.
    Le code n'est jamais dans l'appli : ce sont les règles Firestore qui l'acceptent ou le refusent. */
+const OWNER_UID = 'adnBdZKvrmXzPfxF4fvBExWlWer1';
 const Access = (() => {
   const K_OK = 'tournee-access', K_OWNER = 'tournee-owner';
   const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
-  const g = { mode: 'boot', tab: 'login', err: '', msg: '', email: '', code: null, open: false, busy: false };
+  const g = { mode: 'boot', pref: 'code', err: '', msg: '', email: '', code: null, typed: '', open: false, busy: false };
   let seq = 0;
   const root = () => document.getElementById('gate');
   const hasData = () => Object.keys(LocalDB.dump()).some(k => /^(pools|visits|stops|lines|needs)\//.test(k));
-  const normCode = s => String(s || '').toUpperCase().replace(/\s+/g, '');
+  const normCode = s => { let c = String(s || '').toUpperCase().replace(/[–—_]/g, '-').replace(/[^A-Z0-9-]/g, ''); if (/^[A-Z0-9]{6}$/.test(c)) c = 'BASSIN-' + c; else if (/^BASSIN[A-Z0-9]{6}$/.test(c)) c = 'BASSIN-' + c.slice(6); return c; };
   function open() { g.open = true; const r = root(); r.hidden = true; r.innerHTML = ''; schedule(); }
   function show(mode, extra = {}) { Object.assign(g, { mode, err: '', msg: '' }, extra); g.open = false; g.busy = false; paint(); }
   const wait = t => `<div class="gate-wait"><span class="spin" aria-hidden="true"></span><p>${t}</p></div>`;
   function body() {
     const err = g.err ? `<p class="errors" role="alert">${esc(g.err)}</p>` : '', msg = g.msg ? `<p class="gate-msg">${esc(g.msg)}</p>` : '';
+    const dis = g.busy ? 'disabled' : '';
+    const u = Cloud.user();
     if (g.mode === 'boot') return wait('Vérification de ton compte…');
     if (g.mode === 'sync') return wait('Récupération de tes données…');
-    if (g.mode === 'offline') return `<div class="gate-card"><h2>Connexion nécessaire</h2><p>La première ouverture sur ce téléphone vérifie ton compte en ligne. Ensuite, Tournée fonctionne sans réseau.</p>${err}<button class="btn primary" data-g="retry">Réessayer</button></div>`;
-    if (g.mode === 'code') return `<form class="gate-card" id="gcode" novalidate><h2>Code d’invitation</h2>${msg}<p>Le compte <b>${esc(g.email)}</b> existe, mais il n’a pas encore accès à Tournée. Entre le code reçu avec ton invitation.</p>
-      <label class="f"><span>Code</span><input name="code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Ex. : ABCD-1234"></label>${err}
-      <button class="btn primary" type="submit" ${g.busy ? 'disabled' : ''}>Valider</button><button class="btn ghost sm" type="button" data-g="signout">Utiliser un autre compte</button></form>`;
-    const up = g.tab === 'signup';
-    return `<div class="seg gate-seg" role="radiogroup" aria-label="Accès"><label><input type="radio" name="gtab" value="login" ${up ? '' : 'checked'}> Se connecter</label><label><input type="radio" name="gtab" value="signup" ${up ? 'checked' : ''}> Créer un compte</label></div>
-      <form class="gate-card" id="gform" novalidate>${msg}
+    if (g.mode === 'offline') return `<div class="gate-card"><h2>Connexion nécessaire</h2><p>La première ouverture sur ce téléphone vérifie ton accès en ligne. Ensuite, Tournée fonctionne sans réseau.</p>${err}<button class="btn primary" data-g="retry">Réessayer</button></div>`;
+    if (g.mode === 'login') return `<form class="gate-card" id="glogin" novalidate><h2>Connexion</h2>${msg}<p>Avec l’e-mail et le mot de passe créés à ta première ouverture.</p>
         <label class="f"><span>E-mail</span><input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" value="${esc(g.email)}"></label>
-        <label class="f"><span>Mot de passe</span><input name="pw" type="password" autocomplete="${up ? 'new-password' : 'current-password'}">${up ? '<small>6 caractères minimum.</small>' : ''}</label>
-        ${up ? `<label class="f"><span>Code d’invitation</span><input name="code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Ex. : ABCD-1234"><small>Pendant la phase de test, Tournée est accessible sur invitation. Demande le code à la personne qui t’a invité.</small></label>` : ''}
-        ${err}<button class="btn primary" type="submit" ${g.busy ? 'disabled' : ''}>${g.busy ? 'Un instant…' : up ? 'Créer mon compte' : 'Se connecter'}</button>
-        ${up ? '' : '<button class="btn ghost sm" type="button" data-g="reset">Mot de passe oublié</button>'}
-      </form>`;
+        <label class="f"><span>Mot de passe</span><input name="pw" type="password" autocomplete="current-password"></label>
+        ${err}<button class="btn primary" type="submit" ${dis}>${g.busy ? 'Connexion…' : 'Se connecter'}</button>
+        <button class="btn ghost sm" type="button" data-g="reset">Mot de passe oublié</button></form>
+      <div class="gate-alt"><p>Première ouverture ?</p><button class="gate-link" type="button" data-g="tocode">J’ai un code d’invitation</button></div>`;
+    if (g.mode === 'create') return `<form class="gate-card" id="gcreate" novalidate><h2>Crée ton accès</h2><p class="gate-msg">Code validé.</p><p>Choisis l’e-mail et le mot de passe qui te serviront à te connecter, par exemple si tu changes de téléphone. Le code ne te servira plus.</p>
+        <label class="f"><span>E-mail</span><input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" value="${esc(g.email)}"></label>
+        <label class="f"><span>Mot de passe</span><input name="pw" type="password" autocomplete="new-password"><small>6 caractères minimum.</small></label>
+        <label class="f"><span>Confirme le mot de passe</span><input name="pw2" type="password" autocomplete="new-password"></label>
+        ${err}<button class="btn primary" type="submit" ${dis}>${g.busy ? 'Création…' : 'Créer mon accès'}</button></form>
+      <div class="gate-alt"><p>Tu as déjà un compte Tournée ?</p><button class="gate-link" type="button" data-g="tologin">Me connecter avec mon e-mail</button></div>`;
+    const named = u && !u.anon && u.email;
+    return `<form class="gate-card" id="gcode" novalidate><h2>${named ? 'Code d’invitation' : 'Bienvenue'}</h2>${msg}
+        <p>${named ? `Le compte <b>${esc(u.email)}</b> n’a pas encore accès à Tournée. Entre le code reçu avec ton invitation.` : 'Tournée est en test, sur invitation. Entre le code que tu as reçu.'}</p>
+        <label class="f"><span>Code d’invitation</span><input name="code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="BASSIN-XXXXXX" value="${esc(g.typed)}"></label>
+        ${err}<button class="btn primary" type="submit" ${dis}>${g.busy ? 'Vérification…' : 'Continuer'}</button></form>
+      ${named ? '<div class="gate-alt"><button class="gate-link" type="button" data-g="signout">Utiliser un autre compte</button></div>' : '<div class="gate-alt"><p>Tu as déjà un compte, par exemple sur un autre téléphone ?</p><button class="gate-link" type="button" data-g="tologin">Se connecter avec mon e-mail</button></div>'}`;
   }
   function paint() {
     const r = root(); r.hidden = false;
@@ -1286,20 +1327,23 @@ const Access = (() => {
   }
   async function onUser(u) {
     const my = ++seq, ok = ls.get(K_OK);
-    if (!u) { ls.set(K_OK, null); show('auth'); return; }
+    if (!u) { ls.set(K_OK, null); show(g.pref === 'login' ? 'login' : 'code'); return; }
     let member = Cloud.builtin() ? null : 'yes';
-    const known = (ok && ok.uid === u.uid) || (!ls.get(K_OWNER) && hasData());
+    const known = !u.anon && ((ok && ok.uid === u.uid) || (!ls.get(K_OWNER) && hasData()));
     if (!member) member = known && navigator.onLine === false ? 'yes' : await Cloud.checkMember();
     if (my !== seq) return;
-    if (member === 'unknown') { if (known) member = 'yes'; else { show('offline', { err: 'Firebase injoignable pour le moment.' }); return; } }
+    if (member === 'unknown') { if (known) member = 'yes'; else { show('offline', { err: 'Serveur injoignable pour le moment.' }); return; } }
     if (member === 'no') {
-      if (!g.code) { ls.set(K_OK, null); show('code', { email: u.email || '', msg: ok && ok.uid === u.uid ? 'Ton accès à Tournée a été retiré ou ton code n’est plus valable.' : '' }); return; }
+      if (!g.code) { ls.set(K_OK, null); show('code', { msg: !u.anon && ok && ok.uid === u.uid ? 'Ton accès à Tournée a été retiré. Contacte la personne qui t’a invité.' : '' }); return; }
       const code = g.code; g.code = null;
-      let joined = false;
-      try { joined = await Cloud.join(code); } catch (e) { show('code', { email: u.email || '', err: Cloud.errFr(e) }); return; }
+      let r;
+      try { r = await Cloud.join(code); } catch (e) { show('code', { err: Cloud.errFr(e) }); return; }
       if (my !== seq) return;
-      if (!joined) { show('code', { email: u.email || '', err: 'Code d’invitation incorrect.' }); return; }
+      if (r !== 'ok') { show('code', { err: 'Ce code n’est pas valable : vérifie-le lettre par lettre, ou demande un nouveau code. Chaque code ne sert qu’une fois.' }); return; }
+      g.typed = '';
+      if (!u.anon && u.email) Cloud.setMemberEmail(u.email);
     }
+    if (u.anon) { show('create'); return; }
     ls.set(K_OK, { uid: u.uid, email: u.email || '' });
     let r;
     try { r = await reconcile(u); } catch (e) { show('offline', { err: Cloud.errFr(e) }); return; }
@@ -1313,40 +1357,111 @@ const Access = (() => {
     if (ok || legacy) open(); else show('boot');
     try { await Cloud.load(); } catch (e) { if (!ok && !legacy) show('offline', { err: Cloud.errFr(e) }); }
   }
-  document.addEventListener('change', e => { if (e.target.name === 'gtab') { const f = $('#gform'); g.email = f ? f.elements.email.value.trim() : g.email; g.tab = e.target.value; g.err = ''; g.msg = ''; paint(); const i = root().querySelector('input[name=email]'); if (i && !i.value) i.focus(); } });
   document.addEventListener('submit', async e => {
-    const f = e.target; if (f.id !== 'gform' && f.id !== 'gcode') return;
+    const f = e.target; if (!['gcode', 'glogin', 'gcreate'].includes(f.id)) return;
     e.preventDefault(); if (g.busy) return;
+    const btn = f.querySelector('button[type=submit]'), label0 = btn.textContent;
+    const busy = t => { g.busy = true; g.err = ''; btn.disabled = true; btn.textContent = t; };
+    const fail = m => { g.busy = false; g.err = m; btn.disabled = false; btn.textContent = label0; let p = f.querySelector('.errors'); if (!p) { p = document.createElement('p'); p.className = 'errors'; p.setAttribute('role', 'alert'); btn.before(p); } p.textContent = m; };
     if (f.id === 'gcode') {
-      const code = normCode(f.elements.code.value); if (!code) { show('code', { email: g.email, err: 'Entre ton code d’invitation.' }); return; }
-      g.code = code; g.busy = true; paint(); onUser(Cloud.user()); return;
+      g.typed = f.elements.code.value.trim();
+      const code = normCode(g.typed); if (!code) return fail('Entre ton code d’invitation.');
+      g.code = code; busy('Vérification…');
+      const u = Cloud.user();
+      if (u) { onUser(u); return; }
+      try { await Cloud.signInAnon(); } catch (x) { g.code = null; fail(Cloud.errFr(x)); }
+      return;
     }
-    const email = f.elements.email.value.trim(), pw = f.elements.pw.value, up = g.tab === 'signup';
+    const email = f.elements.email.value.trim(), pw = f.elements.pw.value;
     g.email = email;
-    const code = up ? normCode(f.elements.code.value) : '';
-    const fail = m => { g.busy = false; g.err = m; paint(); };
     if (!email) return fail('Indique ton e-mail.');
     if (!pw) return fail('Indique ton mot de passe.');
-    if (up && !code) return fail('Entre ton code d’invitation.');
-    g.busy = true; g.err = ''; paint();
-    try {
-      if (up) { g.code = code; await Cloud.signUp(email, pw); }
-      else await Cloud.signIn(email, pw);
-    } catch (x) { g.code = null; fail(Cloud.errFr(x)); }
+    if (f.id === 'glogin') {
+      busy('Connexion…');
+      try { await Cloud.signIn(email, pw); } catch (x) { fail(Cloud.errFr(x)); }
+      return;
+    }
+    if (pw.length < 6) return fail('Le mot de passe doit faire au moins 6 caractères.');
+    if (pw !== f.elements.pw2.value) return fail('Les deux mots de passe ne sont pas identiques.');
+    busy('Création…');
+    try { await Cloud.linkEmail(email, pw); } catch (x) { return fail(Cloud.errFr(x)); }
+    Cloud.setMemberEmail(email);
+    onUser(Cloud.user());
   });
   document.addEventListener('click', async e => {
     const b = e.target.closest('#gate [data-g]'); if (!b) return;
     const a = b.dataset.g;
-    if (a === 'retry') { show('boot'); try { await Cloud.load(); const u = Cloud.user(); if (Cloud.state().phase !== 'signedout') onUser(u); } catch (x) { show('offline', { err: Cloud.errFr(x) }); } }
-    else if (a === 'signout') { g.code = null; await Cloud.signOut(); }
+    if (a === 'retry') { show('boot'); try { await Cloud.load(); if (Cloud.state().phase !== 'signedout') onUser(Cloud.user()); else show(g.pref === 'login' ? 'login' : 'code'); } catch (x) { show('offline', { err: Cloud.errFr(x) }); } }
+    else if (a === 'tologin') { g.pref = 'login'; const u = Cloud.user(); if (u) { await Cloud.signOut(); } else show('login'); }
+    else if (a === 'tocode') { g.pref = 'code'; show('code'); }
+    else if (a === 'signout') { g.code = null; g.pref = 'code'; await Cloud.signOut(); }
     else if (a === 'reset') {
-      const f = $('#gform'), email = f ? f.elements.email.value.trim() : '';
+      const f = $('#glogin'), email = f ? f.elements.email.value.trim() : '';
       if (!email) { g.err = 'Indique ton e-mail, puis touche « Mot de passe oublié ».'; paint(); return; }
       try { await Cloud.reset(email); g.email = email; g.err = ''; g.msg = 'E-mail de réinitialisation envoyé. Suis le lien reçu, puis reviens te connecter.'; paint(); } catch (x) { g.err = Cloud.errFr(x); paint(); }
     }
   });
-  return { start, isOpen: () => g.open, signedOut: () => { ls.set(K_OK, null); } };
+  return { start, isOpen: () => g.open, isOwner: () => { const u = Cloud.user(); return !!u && u.uid === OWNER_UID; } };
 })();
+
+/* ---------- Invitations (compte propriétaire) : codes à usage unique ---------- */
+const Invites = (() => {
+  const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let list, err = '', loading = false;
+  async function load() {
+    if (loading) return; loading = true;
+    try { list = await Cloud.invites(); list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))); err = ''; }
+    catch (e) { err = Cloud.errFr(e); list = list || null; }
+    loading = false; schedule();
+  }
+  const gen = () => 'BASSIN-' + Array.from(crypto.getRandomValues(new Uint32Array(6)), n => A[n % A.length]).join('');
+  const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+  const message = (code, label) => `Salut${label ? ' ' + label : ''}, je cherche quelques piscinistes pour tester Tournée, l’appli que j’ai développée pour gérer ma tournée : planning, fiches piscines, relevés, compte-rendu client et facturation. C’est gratuit pendant le test.
+
+1. Ouvre ce lien dans Safari : ${appUrl()}
+2. Touche Partager, puis « Sur l’écran d’accueil », et ouvre Tournée depuis l’icône.
+3. Entre ce code d’invitation : ${code}
+4. Crée ensuite ton e-mail et ton mot de passe.
+
+Un court tuto te présente tout au démarrage, et tu peux charger une tournée d’exemple pour essayer sans tes vrais clients. Tous tes retours m’intéressent, surtout ce qui ne va pas !`;
+  function rows() {
+    if (list === undefined) { load(); return '<p class="loading">Chargement des invitations…</p>'; }
+    if (list === null) return `<p class="errors">${esc(err || 'Invitations indisponibles.')}</p><button class="btn sm" data-action="inv-reload">Réessayer</button>`;
+    if (!list.length) return '<p class="muted">Aucune invitation pour l’instant.</p>';
+    return list.map(x => {
+      const used = !!x.usedBy;
+      const st = !used ? `Libre · créé le ${dateFr(String(x.createdAt || '').slice(0, 10))}` : x.member ? `Utilisé le ${dateFr(String(x.usedAt || '').slice(0, 10))} · ${esc(x.member.email || 'création du compte en cours')}` : 'Accès retiré';
+      return `<div class="invrow"><div class="invtxt"><b class="invcode">${esc(x.code)}</b>${x.label ? ` · ${esc(x.label)}` : ''}<br><span class="muted sm">${st}</span></div>
+        <div class="row-actions">${!used ? `<button class="btn sm" data-action="inv-share" data-code="${esc(x.code)}">Envoyer</button><button class="btn sm ghost danger" data-action="inv-del" data-code="${esc(x.code)}">Supprimer</button>` : x.member ? `<button class="btn sm ghost danger" data-action="inv-revoke" data-uid="${esc(x.usedBy)}">Retirer l’accès</button>` : ''}</div></div>`;
+    }).join('');
+  }
+  const html = () => `<section class="card"><div class="card-head"><h2>Invitations</h2><button class="btn sm primary" data-action="inv-new">Nouvelle invitation</button></div>
+    <p class="hint">Chaque code ne sert qu’une fois : le pisciniste le tape à sa première ouverture, puis crée son e-mail et son mot de passe. « Retirer l’accès » le bloque à sa prochaine ouverture en ligne.</p>
+    <div class="invlist">${rows()}</div></section>`;
+  function openShare(code) {
+    const x = (list || []).find(i => i.code === code), text = message(code, x && x.label);
+    const el = openSheet({ title: 'Invitation ' + code, html: `<div class="form"><p class="hint">Envoie ce message par SMS ou WhatsApp. Le code ne servira qu’une fois.</p><textarea id="inv-msg" rows="12" readonly>${esc(text)}</textarea><div class="row-actions">${navigator.share ? '<button class="btn primary" data-v="share">Partager…</button>' : ''}<button class="btn" data-v="copy">Copier le message</button></div></div>` });
+    el.addEventListener('click', async ev => {
+      const b = ev.target.closest('[data-v]'); if (!b) return;
+      if (b.dataset.v === 'share') { try { await navigator.share({ text }); } catch (e2) { if (e2 && e2.name !== 'AbortError') copy(text); } }
+      else { const t = $('#inv-msg', el); t.focus(); t.select(); copy(text); }
+    });
+  }
+  function openNew() {
+    const el = openSheet({ title: 'Nouvelle invitation', html: `<form class="form" id="inv-form" novalidate><label class="f"><span>Prénom du pisciniste <small class="muted">(facultatif)</small></span><input name="label" autocomplete="off" placeholder="Ex. : Julien"><small>Il apparaît dans la liste et dans le message.</small></label><p class="errors" id="inv-err" hidden></p><button class="btn primary" type="submit">Créer le code</button></form>` });
+    $('#inv-form', el).addEventListener('submit', async ev => {
+      ev.preventDefault(); const b = ev.target.querySelector('button'); b.disabled = true; b.textContent = 'Création…';
+      const code = gen(), label = ev.target.elements.label.value.trim();
+      try { await Cloud.addInvite(code, label); } catch (e2) { const p = $('#inv-err', el); p.hidden = false; p.textContent = Cloud.errFr(e2); b.disabled = false; b.textContent = 'Créer le code'; return; }
+      (list = list || []).unshift({ code, label, usedBy: null, createdAt: new Date().toISOString() });
+      closeSheet(); openShare(code); load();
+    });
+  }
+  async function del(code) { try { await Cloud.delInvite(code); toast('Code supprimé'); } catch (e) { toast(Cloud.errFr(e), true); } load(); }
+  async function revoke(uid) { try { await Cloud.revoke(uid); toast('Accès retiré'); } catch (e) { toast(Cloud.errFr(e), true); } load(); }
+  return { html, load, openNew, openShare, del, revoke };
+})();
+
 function seedDocs() { const o = {}; Object.entries(DEFAULT_PRODUCTS).forEach(([id, d]) => { o['products/' + id] = strip(d); }); o['settings/main'] = strip({ ...DEFAULTS, migr13: true, migr110: true }); return o; }
 
 /* ---------- Tuto de prise en main ---------- */
@@ -3204,6 +3319,7 @@ function viewSettings() {
     <div class="seg seg3" role="radiogroup" aria-label="Apparence">${[['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<label><input type="radio" name="theme-pick" value="${v}" ${themeNow === v ? 'checked' : ''}> ${l}</label>`).join('')}</div>
     <p class="hint">Automatique suit l’iPhone : clair le jour, sombre le soir si l’apparence automatique est activée dans Réglages › Luminosité et affichage. La barre d’état (heure, batterie) suit toujours l’iPhone : en Clair ou Sombre forcé, elle peut ne pas être assortie.</p>
   </section>
+  ${Access.isOwner() ? Invites.html() : ''}
   <section class="card"><h2>Prise en main</h2>
     <p class="hint">Le tuto présente chaque onglet en quelques écrans. La tournée d’exemple ajoute 5 piscines fictives avec leur historique et leur semaine, pour essayer sans toucher à tes clients.</p>
     <div class="row-actions"><button class="btn sm" data-action="tour">Revoir le tuto</button>${Demo.count() ? `<button class="btn sm ghost danger" data-action="demo-clear">Effacer la tournée d’exemple (${Demo.count()} fiches)</button>` : '<button class="btn sm ghost" data-action="demo-load">Charger la tournée d’exemple</button>'}</div>
@@ -3464,6 +3580,11 @@ const ACTIONS = {
   'new-pool': () => openPoolForm(null),
   'edit-pool': b => openPoolForm(b.dataset.id),
   tour: () => Tour.open({ replay: true }),
+  'inv-new': () => Invites.openNew(),
+  'inv-share': b => Invites.openShare(b.dataset.code),
+  'inv-reload': () => Invites.load(),
+  'inv-del': b => { if (!armed(b, 'Confirmer')) return; Invites.del(b.dataset.code); },
+  'inv-revoke': b => { if (!armed(b, 'Confirmer le retrait')) return; Invites.revoke(b.dataset.uid); },
   'demo-load': () => Demo.load(),
   'demo-clear': b => { if (!armed(b, 'Confirmer l’effacement')) return; Demo.clear(); },
   equip: b => openEquip(b.dataset.id, b.dataset.i),
