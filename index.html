@@ -12,7 +12,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;1,6..96,400&family=Jost:wght@400;500&display=swap">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -218,6 +218,22 @@ main > .wrap{display:grid;gap:18px}
 .hrow img{width:48px;height:48px;border-radius:9px;object-fit:cover;flex:none}
 .hrow .hb{display:grid;gap:4px;min-width:0}
 .eqlist{display:grid;gap:10px}
+button.eq{appearance:none;width:100%;background:none;border:0;border-top:.5px solid var(--line);padding:10px 0 0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+button.eq>div{min-width:0}
+details.eqv{background:var(--surface);border-radius:var(--r);padding:14px 16px}
+details.eqv summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px;font-weight:600;font-size:.9375rem}
+details.eqv summary::-webkit-details-marker{display:none}
+details.eqv summary::after{content:'›';margin-left:auto;font-size:1.25rem;line-height:1;color:var(--muted);transition:transform .15s}
+details.eqv[open] summary::after{transform:rotate(90deg)}
+.eqvbody{display:grid;gap:14px;margin-top:12px}
+.eqvrow{display:grid;gap:6px}
+.eqvh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.seg.eqseg{grid-auto-columns:minmax(max-content,1fr)}
+.seg.eqseg label{font-size:.8125rem;padding:0 6px;min-height:34px;white-space:nowrap}
+.eqrow>*{order:2}.eqrow>select[data-f=type]{order:0;flex:1 1 0;min-width:0}.eqrow>[data-v=eq-del]{order:1;margin-left:0}
+.eqbtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.eqhist{margin:0;padding-left:18px;display:grid;gap:4px}
+.eqrow .eqnote{flex:1 1 100%;margin:0}
 .eq{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;border-top:.5px solid var(--line);padding-top:10px}
 .eq:first-child{border-top:0;padding-top:0}
 .contact{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -506,9 +522,22 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .mchip.on i{box-shadow:0 0 0 2px var(--field),0 0 0 4px var(--fg)}
 .mchip.on span{font-weight:700}
 .mchip:active{background:var(--fill)}
-.weekbar{flex-wrap:nowrap}
-.weeknav{min-width:0}
-.weektitle strong,.weektitle span{white-space:nowrap}
+#ponct-box .grid2{grid-template-columns:1fr}
+.rp-prev img{width:100%;height:auto;border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.12);display:block}
+.steps{margin:0;padding-left:20px;display:grid;gap:8px;font-size:.9375rem}
+pre.code{margin:0;padding:10px 12px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--field-line);font-size:.75rem;line-height:1.45;overflow-x:auto;white-space:pre}
+.checklist{display:grid;gap:2px;margin-top:4px}
+.checklist .sub{font-size:.8125rem;font-weight:600;color:var(--muted);margin-bottom:2px}
+.checklist .check{min-height:40px}
+.cklist{list-style:none;padding:0;margin:4px 0 0;display:grid;gap:2px}
+.cklist li.no{color:var(--muted)}
+.weekbar.wk{flex-wrap:nowrap}
+.weekbar.wk .weeknav{flex:1 1 auto;min-width:0}
+.weekbar.wk .weektitle{min-width:0}
+.weekbar.wk .weektitle :is(strong,span){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.weekbar.wk .weekactions{flex:none;flex-wrap:nowrap}
+.monthnav strong{white-space:nowrap}
+.weekactions{min-width:0}
 .callout,.reminders{padding:10px 14px;font-size:.875rem;gap:4px}
 .callout .btn{min-height:34px}
 .toolbar input:not([type=checkbox]):not([type=radio]){flex:1 1 170px;min-width:170px}
@@ -712,6 +741,20 @@ window.L = (() => {
     const left = monthsBetween(nowYm, due);
     return { due, left, level: left < 0 ? 'bad' : left <= 3 ? 'warn' : 'ok' };
   }
+  function equipStatus(e, defLife, day) {
+    const now = ym(day), lm = +e.life || +defLife || 0, inst = String(e.installed || '');
+    const approx = /^\d{4}$/.test(inst), instYm = approx ? inst + '-07' : /^\d{4}-\d{2}/.test(inst) ? inst.slice(0, 7) : null;
+    const due = instYm && lm ? addMonths(instYm, lm) : null, left = due ? monthsBetween(now, due) : null;
+    let level = due ? (left < 0 ? 'bad' : left <= 3 ? 'warn' : 'ok') : (lm && !instYm ? 'unknown' : 'none'), why = 'age';
+    const last = (e.checks || []).filter(c => c && c.d && c.s).reduce((a, c) => !a || c.d >= a.d ? c : a, null);
+    if (last) {
+      const recent = monthsBetween(ym(last.d), now) < 6;
+      if (last.s === 'hs') { level = 'bad'; why = 'check'; }
+      else if (last.s === 'use') { if (recent || level !== 'bad') { level = 'warn'; why = 'check'; } }
+      else if (recent && level !== 'ok') { level = 'ok'; why = 'check'; }
+    }
+    return { due, left, approx, instYm, last, level, why, life: lm };
+  }
   const csv = rows => '﻿' + rows.map(r => r.map(c => { const s = String(c ?? ''); return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(';')).join('\r\n');
   function vat(sum, v) {
     if (!v || !v.enabled) return { ht: sum, tva: 0, ttc: sum };
@@ -719,7 +762,7 @@ window.L = (() => {
     if (v.mode === 'TTC') { const ht = sum / (1 + r); return { ht, tva: sum - ht, ttc: sum }; }
     return { ht: sum, tva: sum * r, ttc: sum * (1 + r) };
   }
-  return { pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, csv, vat };
+  return { pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
 })();
 </script>
 
@@ -728,6 +771,16 @@ window.L = (() => {
 'use strict';
 
 /* ---------- Constantes métier ---------- */
+const DEFAULT_INTERVENTIONS = [
+  { id: 'rencontre', name: 'Première rencontre', price: null, duration: 30, checklist: ['Visite du bassin et du local technique', 'Relevé du matériel (pompe, filtration, traitement)', 'Analyse de l’eau', 'Dimensions et volume', 'Accès, clés, horaires', 'Proposition de contrat d’entretien'] },
+  { id: 'remise', name: 'Remise en route', price: null, duration: 90, checklist: ['Retrait et nettoyage de la bâche', 'Remise à niveau de l’eau', 'Remontage des équipements (paniers, bouchons, sondes)', 'Remise en route de la filtration', 'Lavage du filtre', 'Traitement choc', 'Contrôle du traitement (électrolyseur, régulation)'] },
+  { id: 'hivernage', name: 'Hivernage', price: null, duration: 60, checklist: ['Traitement d’hivernage', 'Niveau d’eau abaissé si besoin', 'Purge et protection des équipements', 'Flotteurs et bouchons d’hivernage', 'Pose de la bâche', 'Filtration d’hiver programmée'] },
+  { id: 'filtre', name: 'Changement de sable / verre', price: null, duration: 120, checklist: ['Vidange du filtre', 'Contrôle des crépines', 'Remplissage sable ou verre', 'Lavage et rinçage', 'Remise en route, contrôle de la pression'] },
+  { id: 'nettoyage', name: 'Nettoyage', price: null, duration: 60, checklist: ['Ligne d’eau', 'Brossage des parois', 'Aspiration du fond', 'Skimmers et préfiltre'] },
+  { id: 'depannage', name: 'Dépannage', price: null, duration: 60, checklist: [] },
+  { id: 'vidange', name: 'Vidange', price: null, duration: 120, checklist: [] },
+  { id: 'autre', name: 'Autre', price: null, duration: 60, checklist: [] }
+];
 const DEFAULTS = {
   startAddress: '', startGps: null, startTime: '08:00', workDays: [1, 2, 3, 4, 5, 6],
   peakMonths: [7, 8], speedOff: 40, speedPeak: 22, detour: 1.35, stopOverhead: 3,
@@ -739,7 +792,9 @@ const DEFAULTS = {
     redox: { min: 650, max: 800, alertMin: 600, alertMax: 900 },
     sel: { min: 3, max: 5, alertMin: 2.5, alertMax: 6, target: 4 }
   },
-  equipLife: { sable: 60, verre: 120, cellule: 60, cartouche: 24, sonde: 24 }
+  equipLife: { sable: 60, verre: 120, cellule: 60, cartouche: 24, sonde: 24 },
+  interventions: DEFAULT_INTERVENTIONS,
+  report: { l1: 'AQUA', l2: 'PRESTIGE', l3: 'SAINT-TROPEZ', slogan: 'L’eau, à la perfection.', site: 'aquaprestigesttropez.com', auto: true, message: 'Bonjour {client}, voici le compte rendu de mon passage {date}. Bonne journée, à bientôt.' }
 };
 const FILTRATION = { sable: 'Filtre à sable', verre: 'Filtre à verre', cartouche: 'Filtre à cartouche', diatomee: 'Filtre diatomée', poches: 'Bloc filtrant à poches (type Desjoyaux)', autre: 'Autre' };
 const COUVERTURE = { aucune: 'Aucune', volet: 'Volet roulant', barres: 'Bâche à barres', hivernage: 'Bâche d’hivernage', bulles: 'Bâche à bulles', abri: 'Abri', autre: 'Autre' };
@@ -802,6 +857,44 @@ const dayLabel = (s, long) => { const d = L.parse(s); return long ? `${DOW_LONG[
 const shortDate = s => { const d = L.parse(s); return `${d.getDate()} ${MONTHS_S[d.getMonth()]}`; };
 const dateFr = s => { const d = L.parse(s); return `${L.pad(d.getDate())}/${L.pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
 const monthLabel = m => { const [y, mo] = m.split('-').map(Number); return `${MONTHS[mo - 1]} ${y}`; };
+const monthShort = m => { const [y, mo] = m.split('-').map(Number); return `${MONTHS_S[mo - 1]} ${y}`; };
+const EQ_STATE = { bon: 'Bon', use: 'Usé', hs: 'À changer', neuf: 'Changé' };
+const FILTER_EQ = ['sable', 'verre', 'cartouche'];
+const eqLabel = e => EQUIP[e.type] ? EQUIP[e.type].label : (e.type || 'Matériel');
+const eqStatus = (e, day) => L.equipStatus(e, settings().equipLife[EQUIP[e.type] && EQUIP[e.type].life], day || today());
+const eqAttn = d => d.level === 'bad' || d.level === 'warn';
+const eqDueTxt = d => d.approx ? 'vers ' + d.due.slice(0, 4) : 'en ' + monthLabel(d.due);
+const eqInstTxt = i => { i = String(i || ''); return /^\d{4}$/.test(i) ? `Posé vers ${i}` : /^\d{4}-\d{2}/.test(i) ? 'Posé en ' + monthLabel(i.slice(0, 7)) : 'Date de pose inconnue'; };
+const eqCheckTxt = c => c ? `${c.s === 'neuf' ? 'changé' : 'noté ' + EQ_STATE[c.s].toLowerCase()} le ${dateFr(c.d)}` : '';
+function eqBadge(d) {
+  if (d.level === 'none') return '';
+  if (d.level === 'unknown') return '<span class="badge">Âge inconnu</span>';
+  const t = d.why === 'check' ? `${d.level === 'bad' ? 'À changer' : d.level === 'warn' ? 'Usé' : d.last.s === 'neuf' ? 'Neuf' : 'Bon'} · ${monthShort(L.ym(d.last.d))}`
+    : `${d.level === 'bad' ? 'À remplacer' : d.level === 'warn' ? 'Bientôt' : 'OK'} · ${d.approx ? 'vers ' + d.due.slice(0, 4) : monthShort(d.due)}`;
+  return `<span class="badge ${d.level}">${t}</span>`;
+}
+const eqAlertTxt = d => d.why === 'check' ? `noté ${d.level === 'bad' ? 'à changer' : 'usé'} le ${dateFr(d.last.d)}` : `remplacement ${d.left < 0 ? 'dépassé, prévu' : 'prévu'} ${eqDueTxt(d)}`;
+function eqApply(e, st, date, vid) {
+  const c = { d: date, s: st, ...(vid ? { v: vid } : {}) };
+  if (st === 'neuf') return { ...e, installed: L.ym(date), checks: [c], prev: [...(e.prev || []), { installed: e.installed || '', until: date, checks: (e.checks || []).slice(-6), ...(vid ? { v: vid } : {}) }].slice(-5) };
+  return { ...e, checks: [...(e.checks || []), c].slice(-12) };
+}
+function eqPop(e) {
+  const cs = e.checks || []; if (!cs.length) return e;
+  const pv = (e.prev || []).length ? e.prev[e.prev.length - 1] : null;
+  if (cs[cs.length - 1].s === 'neuf' && cs.length === 1 && pv) return { ...e, installed: pv.installed, checks: pv.checks || [], prev: e.prev.slice(0, -1) };
+  return { ...e, checks: cs.slice(0, -1) };
+}
+function eqUndo(list, vid) {
+  let changed = false;
+  const out = (list || []).filter(e => { if (e.addedBy === vid) { changed = true; return false; } return true; }).map(e => {
+    const pv = (e.prev || []).length ? e.prev[e.prev.length - 1] : null;
+    if (pv && pv.v === vid) { changed = true; return { ...e, installed: pv.installed, checks: pv.checks || [], prev: e.prev.slice(0, -1) }; }
+    if ((e.checks || []).some(c => c.v === vid)) { changed = true; return { ...e, checks: e.checks.filter(c => c.v !== vid) }; }
+    return e;
+  });
+  return changed ? out : null;
+}
 const town = a => { if (!a) return ''; const m = String(a).match(/\b\d{5}\s+([^,]+)/); if (m) return m[1].trim(); const parts = String(a).split(',').map(s => s.trim()).filter(Boolean); return parts.length > 1 ? parts[parts.length - 1] : ''; };
 const swatch = (scale, v) => { if (v == null) return null; let best = scale[0]; for (const s of scale) if (Math.abs(s[0] - v) < Math.abs(best[0] - v)) best = s; return best[1]; };
 const freqLabel = f => (FREQ.find(x => x[0] === +f) || [0, '–'])[1];
@@ -841,6 +934,10 @@ const S = { ready: false, synced: false, slow: false, error: null, pools: {}, st
 const UI = { tab: 'planning', week: L.mondayOf(T0), day: T0, poolId: null, billMonth: L.ym(T0), search: '', openBill: {} };
 let db = null, assets = null, downloads = null;
 const settings = () => merge(DEFAULTS, S.settingsDoc || {});
+const intervs = () => (settings().interventions || []).filter(x => x && x.name);
+const intervByName = n => { const k = normName(n || ''); return k ? intervs().find(x => normName(x.name) === k) || null : null; };
+const intervOptions = cur => { const l = intervs(); const extra = cur && !intervByName(cur) ? [{ name: cur }] : []; return [...l, ...extra].map(x => `<option value="${esc(x.name)}" ${cur && normName(x.name) === normName(cur) ? 'selected' : ''}>${esc(x.name)}</option>`).join(''); };
+const priceIn = v => v == null || v === '' ? '' : String(v).replace('.', ',');
 const pools = () => Object.values(S.pools).filter(p => p.active !== false).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
 const products = () => Object.values(S.products).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
 const productOfKind = k => products().find(p => p.kind === k);
@@ -894,11 +991,13 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.7';
+const APP_VERSION = '1.9.3';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
   const mem = new Map(), listeners = new Set();
+  let hook = null;
+  const fire = path => { if (hook) try { hook(path); } catch { } };
   const mapErr = e => ({ code: e && e.name === 'QuotaExceededError' ? 'quota_exceeded' : 'unavailable', message: (e && e.message) || 'Erreur de stockage local' });
   const openDb = () => new Promise((res, rej) => {
     const r = indexedDB.open(NAME, 1);
@@ -933,9 +1032,9 @@ const LocalDB = (() => {
     return {
       id, path,
       get: async () => snapDoc(id, mem.get(path)),
-      async set(data) { const v = JSON.parse(JSON.stringify(data)); await write('docs', st => st.put(v, path)); mem.set(path, v); notify(); },
-      async update(data) { const cur = mem.get(path); if (!cur) throw { code: 'invalid_argument', message: 'Élément introuvable' }; const v = { ...cur, ...JSON.parse(JSON.stringify(data)) }; await write('docs', st => st.put(v, path)); mem.set(path, v); notify(); },
-      async delete() { await write('docs', st => st.delete(path)); mem.delete(path); notify(); },
+      async set(data) { const v = JSON.parse(JSON.stringify(data)); await write('docs', st => st.put(v, path)); mem.set(path, v); notify(); fire(path); },
+      async update(data) { const cur = mem.get(path); if (!cur) throw { code: 'invalid_argument', message: 'Élément introuvable' }; const v = { ...cur, ...JSON.parse(JSON.stringify(data)) }; await write('docs', st => st.put(v, path)); mem.set(path, v); notify(); fire(path); },
+      async delete() { await write('docs', st => st.delete(path)); mem.delete(path); notify(); fire(path); },
       onSnapshot(next) { const l = () => next(snapDoc(id, mem.get(path))); listeners.add(l); setTimeout(l, 0); return () => listeners.delete(l); }
     };
   }
@@ -953,8 +1052,104 @@ const LocalDB = (() => {
       await write('blobs', st => st.put({ type: b.type || 'image/jpeg', buf: arr.buffer }, id));
     }
   }
-  return { init, doc: docRef, collection: c => query(c), putBlob, getBlob, delBlob, blobKeys, dump, restore, size: () => mem.size };
+  async function restoreDocs(docs) { await write('docs', st => { st.clear(); Object.entries(docs).forEach(([k, v]) => st.put(v, k)); }); }
+  return { init, doc: docRef, collection: c => query(c), putBlob, getBlob, delBlob, blobKeys, dump, restore, restoreDocs, size: () => mem.size, peek: p => mem.get(p), setHook: f => { hook = f; } };
 })();
+
+/* ---------- Sauvegarde cloud (Firebase, espace personnel) ----------
+   Le téléphone reste la référence. Chaque modification est copiée dans Firestore (users/<uid>/<collection>/<id>).
+   Hors ligne, les copies attendent (liste « à envoyer » gardée dans le téléphone) et partent au retour du réseau.
+   Les photos ne sont pas envoyées : elles restent dans le téléphone et dans les sauvegardes complètes. */
+const Cloud = (() => {
+  const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  const K_CFG = 'tournee-cloud-cfg', K_DIRTY = 'tournee-cloud-dirty';
+  const COLS = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced'];
+  const st = { phase: 'off', user: null, pending: 0, last: null, error: '' };
+  let fb = null, fs = null, au = null, loadP = null;
+  const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
+  const BUILTIN = { apiKey: 'AIzaSyDvG1t3IAzbsNyVKGy9-XkX6-LEnmv6eJ8', authDomain: 'tournee-10c61.firebaseapp.com', projectId: 'tournee-10c61', storageBucket: 'tournee-10c61.firebasestorage.app', messagingSenderId: '914485821967', appId: '1:914485821967:web:86607f53a1c8a79ee4197a' };
+  const cfg = () => { const c = ls.get(K_CFG, null); return c === 'off' ? null : c && c.apiKey ? c : BUILTIN; };
+  let dirty = new Set(ls.get(K_DIRTY, []));
+  const saveDirty = () => ls.set(K_DIRTY, [...dirty]);
+  const changed = () => { try { schedule(); } catch { } };
+  function parseCfg(txt) {
+    const o = {}, re = /["']?(apiKey|authDomain|projectId|storageBucket|messagingSenderId|appId)["']?\s*:\s*["']([^"']+)["']/g; let m;
+    while ((m = re.exec(txt || ''))) o[m[1]] = m[2];
+    return o.apiKey && o.projectId && o.appId ? o : null;
+  }
+  const loadScript = src => new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('Firebase injoignable : vérifie ta connexion internet.')); document.head.appendChild(el); });
+  async function load() {
+    if (!loadP) loadP = (async () => {
+      const c = cfg(); if (!c) throw new Error('Cloud non configuré.');
+      if (!window.firebase || !window.firebase.firestore) { await loadScript(SDK + 'firebase-app-compat.js'); await loadScript(SDK + 'firebase-auth-compat.js'); await loadScript(SDK + 'firebase-firestore-compat.js'); }
+      fb = firebase.apps.length ? firebase.app() : firebase.initializeApp(c);
+      fs = fb.firestore();
+      try { await fs.enablePersistence({ synchronizeTabs: false }); } catch { }
+      au = fb.auth();
+      au.onAuthStateChanged(u => { st.user = u ? { uid: u.uid, email: u.email } : null; st.phase = u ? 'ready' : 'signedout'; st.error = ''; changed(); if (u) flush(); });
+    })();
+    try { await loadP; } catch (e) { loadP = null; st.phase = 'error'; st.error = e.message || String(e); changed(); throw e; }
+  }
+  const isArr = Array.isArray;
+  const enc = v => isArr(v) ? (v.some(isArr) ? { __a: JSON.stringify(v) } : v.map(enc)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) : v;
+  const dec = v => isArr(v) ? v.map(dec) : v && typeof v === 'object' ? (typeof v.__a === 'string' && Object.keys(v).length === 1 ? JSON.parse(v.__a) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]))) : v;
+  const ref = path => fs.doc(`users/${st.user.uid}/${path}`);
+  function push(path) {
+    const v = LocalDB.peek(path);
+    st.pending++; changed();
+    let p;
+    try { p = v === undefined ? ref(path).delete() : ref(path).set(enc(v)); } catch (e) { p = Promise.reject(e); }
+    p.then(() => { dirty.delete(path); saveDirty(); st.last = Date.now(); st.error = ''; })
+      .catch(e => { st.error = errFr(e); })
+      .finally(() => { st.pending = Math.max(0, st.pending - 1); changed(); });
+  }
+  function flush() { if (st.phase === 'ready') [...dirty].forEach(push); }
+  function onWrite(path) { if (!cfg()) return; dirty.add(path); saveDirty(); if (st.phase === 'ready') push(path); else changed(); }
+  function markAll(keys) { if (!cfg()) return; keys.forEach(k => dirty.add(k)); saveDirty(); }
+  async function pushAll() {
+    if (st.phase !== 'ready') throw new Error('Connecte-toi d’abord.');
+    const local = LocalDB.dump();
+    for (const c of COLS) { const snap = await fs.collection(`users/${st.user.uid}/${c}`).get(); snap.forEach(d => { const k = `${c}/${d.id}`; if (!(k in local)) dirty.add(k); }); }
+    Object.keys(local).forEach(k => dirty.add(k)); saveDirty(); flush();
+    return Object.keys(local).length;
+  }
+  async function pullAll() {
+    if (st.phase !== 'ready') throw new Error('Connecte-toi d’abord.');
+    const docs = {};
+    for (const c of COLS) { const snap = await fs.collection(`users/${st.user.uid}/${c}`).get({ source: 'server' }); snap.forEach(d => { docs[`${c}/${d.id}`] = dec(d.data()); }); }
+    if (!Object.keys(docs).length) throw new Error('Rien dans le cloud pour ce compte.');
+    await LocalDB.restoreDocs(docs); dirty = new Set(); saveDirty();
+    return Object.keys(docs).length;
+  }
+  async function signIn(email, pw) { await load(); await au.signInWithEmailAndPassword(email, pw); }
+  async function signUp(email, pw) { await load(); await au.createUserWithEmailAndPassword(email, pw); }
+  async function reset(email) { await load(); await au.sendPasswordResetEmail(email); }
+  async function signOut() { if (au) await au.signOut(); }
+  function configure(txt) { const c = parseCfg(txt); if (!c) return false; ls.set(K_CFG, c); loadP = null; st.phase = 'loading'; st.error = ''; changed(); load().catch(() => { }); return true; }
+  function forget() { if (au) au.signOut().catch(() => { }); ls.set(K_CFG, 'off'); ls.set(K_DIRTY, null); dirty = new Set(); st.phase = 'off'; st.user = null; st.error = ''; changed(); }
+  function enable() { ls.set(K_CFG, null); loadP = null; start(); changed(); }
+  function start() { if (cfg()) { st.phase = 'loading'; load().catch(() => { }); } }
+  function label() {
+    if (!cfg()) return null;
+    if (st.phase === 'ready') return dirty.size || st.pending ? { t: navigator.onLine === false ? 'Cloud · hors ligne' : 'Cloud · envoi…', c: '' } : { t: 'Cloud', c: 'ok' };
+    if (st.phase === 'signedout') return { t: 'Cloud · à connecter', c: 'bad' };
+    if (st.phase === 'error') return { t: navigator.onLine === false ? 'Hors ligne' : 'Cloud · erreur', c: navigator.onLine === false ? '' : 'bad' };
+    return { t: 'Cloud…', c: '' };
+  }
+  function errFr(e) {
+    const c = (e && e.code) || '';
+    return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
+  }
+  return { start, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
+})();
+const CLOUD_RULES = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}`;
 
 const blobUrls = new Map();
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -1081,7 +1276,7 @@ function openBackup() {
     else if (a === 'restore' && incoming) {
       if (!armed(b, 'Confirmer : remplacer mes données')) return;
       b.disabled = true; b.textContent = 'Restauration…';
-      try { await LocalDB.restore(incoming); location.reload(); }
+      try { await LocalDB.restore(incoming); Cloud.markAll(Object.keys(incoming.docs || {})); location.reload(); }
       catch (err) { toast('Restauration impossible : ' + ((err && err.message) || 'erreur'), true); b.disabled = false; }
     }
   });
@@ -1125,6 +1320,7 @@ async function boot() {
   render();
   try { await LocalDB.init(); } catch { S.error = 'nodb'; render(); return; }
   db = LocalDB; assets = assetsLocal; downloads = downloadsLocal;
+  LocalDB.setHook(p => Cloud.onWrite(p)); Cloud.start();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(p => { S.persisted = p; }); } catch { }
   try { if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(est => { S.usage = est.usage; schedule(); }); } catch { }
   try { await seedIfEmpty(); } catch { }
@@ -1164,8 +1360,9 @@ function render() {
   if (ae && view.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { dirty = true; return; }
   dirty = false;
   const sync = $('#sync');
-  sync.className = 'sync ' + (S.error ? 'bad' : S.synced ? 'ok' : '');
-  sync.textContent = S.error ? 'Erreur' : (navigator.onLine === false ? 'Hors ligne' : 'Local');
+  const cl = Cloud.label();
+  sync.className = 'sync ' + (S.error ? 'bad' : cl ? cl.c : S.synced ? 'ok' : '');
+  sync.textContent = S.error ? 'Erreur' : cl ? cl.t : (navigator.onLine === false ? 'Hors ligne' : 'Local');
   $('#tabname').textContent = TABS[UI.tab];
   $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === UI.tab ? 'page' : 'false'));
   const nc = openNeeds().length, cnt = $('#needcount'); cnt.hidden = !nc; cnt.textContent = nc;
@@ -1217,7 +1414,7 @@ function viewPlanning() {
   const d0 = L.parse(days[0]), d6 = L.parse(days[6]);
   const range = `${d0.getDate()} ${MONTHS_S[d0.getMonth()]} – ${d6.getDate()} ${MONTHS_S[d6.getMonth()]}`;
   const plus = ic('<path d="M12 5v14M5 12h14"/>');
-  let h = `<div class="weekbar">
+  let h = `<div class="weekbar wk">
     <div class="weeknav"><button class="icon-btn" data-action="week" data-delta="-7" aria-label="Semaine précédente">${ICON.left}</button>
       <div class="weektitle"><strong>Semaine ${L.isoWeek(UI.week)}</strong><span>${range}</span></div>
       <button class="icon-btn" data-action="week" data-delta="7" aria-label="Semaine suivante">${ICON.right}</button></div>
@@ -1476,6 +1673,9 @@ function openStop(id) {
         <div class="daybtns">${days.map(d => `<button type="button" class="btn sm ${d === s.date ? 'primary' : 'ghost'}" data-v="move" data-date="${d}">${DOW[L.dow(d)]} ${L.parse(d).getDate()}</button>`).join('')}</div>
         <div class="grid2"><label class="f"><span>Autre date</span><input type="date" id="mv-date" value="${s.date}"></label><button type="button" class="btn" data-v="move-date" style="align-self:end">Déplacer à cette date</button></div>
       </fieldset>
+      <fieldset><legend>Temps alloué</legend>
+        <div class="grid2"><label class="f"><span>Durée prévue (min)</span><input id="st-dur" inputmode="numeric" value="${s.duration || (p && p.duration) || (intervByName(s.label) || {}).duration || 40}"></label><button type="button" class="btn" data-v="set-dur" style="align-self:end">Enregistrer la durée</button></div>
+      </fieldset>
       <button class="btn ghost danger" data-v="remove">Retirer du planning</button>`}
     </div>`
   });
@@ -1492,6 +1692,7 @@ function openStop(id) {
       closeSheet();
     }
     else if (a === 'move') { closeSheet(); if (b.dataset.date !== s.date) moveStop(id, b.dataset.date, Infinity); }
+    else if (a === 'set-dur') { const d = Math.round(L.num($('#st-dur', el).value) || 0); if (d <= 0) { toast('Indique une durée en minutes.', true); return; } closeSheet(); await run(upd('stops', id, { duration: Math.min(d, 600) }), `Durée prévue : ${dur(Math.min(d, 600))}`); }
     else if (a === 'move-date') { const d = $('#mv-date', el).value; if (!d) return; closeSheet(); if (d !== s.date) moveStop(id, d, Infinity); }
     else if (a === 'remove') { if (!armed(b, 'Confirmer le retrait')) return; closeSheet(); await run(del('stops', id), 'Retiré du planning'); }
   });
@@ -1513,7 +1714,8 @@ function openAddStop(date) {
       </fieldset>
       <label class="f"><span>Date</span><input type="date" name="date" value="${date}"></label>
       <div class="seg" id="as-type" ${mode0 === 'pool' ? '' : 'hidden'}><label><input type="radio" name="type" value="entretien" checked> Entretien</label><label><input type="radio" name="type" value="ponctuel"> Ponctuel</label></div>
-      <label class="f" id="as-label" ${mode0 === 'pool' ? 'hidden' : ''}><span>Intervention</span><select name="label">${PONCTUELS.map(x => `<option>${x}</option>`).join('')}</select></label>
+      <label class="f" id="as-label" ${mode0 === 'pool' ? 'hidden' : ''}><span>Intervention</span><select name="label">${intervOptions('')}</select></label>
+      <label class="f"><span>Durée prévue (min)</span><input name="duration" inputmode="numeric" autocomplete="off"><small>Pour une intervention, la durée vient du modèle (Réglages › Interventions). Tu peux la changer ici.</small></label>
       <label class="check"><input type="checkbox" name="priority"> Passage prioritaire (placé en tête de journée)</label>
     </form>`,
     foot: `<button class="btn primary" data-v="save">Ajouter au planning</button>`
@@ -1524,7 +1726,16 @@ function openAddStop(date) {
     const g = who() === 'guest';
     $('#as-pool', el).hidden = g; $('#as-guest', el).hidden = !g; $('#as-type', el).hidden = g;
     $('#as-label', el).hidden = !g && f.elements.type.value !== 'ponctuel';
+    if (!durTouched) f.elements.duration.value = defDur();
   };
+  let durTouched = false;
+  const defDur = () => {
+    const g = who() === 'guest', ponct = g || f.elements.type.value === 'ponctuel';
+    if (ponct) { const m = intervByName(f.elements.label.value); return m && m.duration ? m.duration : 60; }
+    const p = S.pools[f.elements.poolId.value]; return (p && p.duration) || 40;
+  };
+  f.elements.duration.addEventListener('input', () => { durTouched = true; });
+  f.elements.duration.value = defDur();
   f.addEventListener('change', sync);
   f.elements.gname.addEventListener('input', () => {
     f.querySelector('[data-req="gname"]').classList.remove('missing');
@@ -1542,6 +1753,8 @@ function openAddStop(date) {
     const doc = { poolId: guest ? null : f.elements.poolId.value, date: d, type, priority: prio, status: 'prevu', order, createdAt: Date.now() };
     if (guest) doc.guest = { name, address: f.elements.gaddr.value.trim(), phone: f.elements.gphone.value.trim() };
     if (type === 'ponctuel') doc.label = f.elements.label.value;
+    const dmin = Math.round(L.num(f.elements.duration.value) || 0), pdef = !guest && S.pools[doc.poolId] ? (S.pools[doc.poolId].duration || 40) : null;
+    if (dmin > 0 && (type === 'ponctuel' || dmin !== pdef)) doc.duration = Math.min(dmin, 600);
     closeSheet();
     await run(put('stops', uid(), doc), guest ? `Intervention ajoutée pour ${name}` : 'Passage ajouté');
   });
@@ -1672,7 +1885,9 @@ function openValidation(stopId) {
   const st = settings(), hist = guest ? [] : poolVisits(p.id), tr = guest ? null : (p.treatment || 'electrolyseur');
   const state = { type: guest ? 'ponctuel' : (s.type || 'entretien'), photo: null, uploading: false, products: [], needs: [], sugg: [], sadd: {}, winter: tr === 'electrolyseur' && !!p.elecWinter };
   const vDate = s.date <= today() ? s.date : today();
-  const eqAlerts = (p.equipment || []).map(e => ({ e, d: L.equipDue(e, st.equipLife[EQUIP[e.type] && EQUIP[e.type].life], L.ym(today())) })).filter(x => x.d && x.d.level !== 'ok');
+  const eqAlerts = (p.equipment || []).map(e => ({ e, d: eqStatus(e, vDate) })).filter(x => eqAttn(x.d));
+  const eqList = guest ? [] : (p.equipment || []), media = FILTER_EQ.includes(p.filtration) ? p.filtration : null;
+  Object.assign(state, { eqSel: {}, eqTouched: new Set(), eqAdd: false, eqAddTouched: false });
   const pn = guest ? { buy: [], bring: [] } : poolNeeds(p.id);
   const html = `<form class="form" id="vform" novalidate>
     ${guest ? `<fieldset><legend>Client sans fiche</legend>
@@ -1682,10 +1897,11 @@ function openValidation(stopId) {
     <div class="seg" role="radiogroup" aria-label="Type de passage" ${guest ? 'hidden' : ''}><label><input type="radio" name="type" value="entretien" ${state.type === 'entretien' ? 'checked' : ''}> Entretien</label><label><input type="radio" name="type" value="ponctuel" ${state.type === 'ponctuel' ? 'checked' : ''}> Intervention ponctuelle</label></div>
     ${p.pendingNote && p.pendingNote.text ? `<div class="callout"><b>Rappel du dernier passage</b><p>${esc(p.pendingNote.text)}</p><label class="check"><input type="checkbox" name="noteDone"> C’est fait, retirer le rappel</label></div>` : ''}
     ${pn.bring.length || pn.buy.length ? `<div class="callout info"><b>Produits prévus pour ce client</b>${pn.bring.map(n => `<label class="check"><input type="checkbox" data-bring="${n.id}" checked> Apporté : ${esc(needTxt(n))}</label>`).join('')}${pn.buy.length ? `<p>Encore à acheter : ${esc(pn.buy.map(needTxt).join(' · '))}</p>` : ''}${pn.bring.length ? '<small>Décoche ce que tu n’as pas apporté : ça restera « à apporter ».</small>' : ''}</div>` : ''}
-    ${eqAlerts.length ? `<div class="callout">${eqAlerts.map(x => `<p><b>${esc(EQUIP[x.e.type] ? EQUIP[x.e.type].label : x.e.type)}</b> : remplacement ${x.d.left < 0 ? 'dépassé depuis' : 'prévu en'} ${monthLabel(x.d.due)}</p>`).join('')}</div>` : ''}
+    ${eqAlerts.length ? `<div class="callout">${eqAlerts.map(x => `<p><b>${esc(eqLabel(x.e))}</b> : ${eqAlertTxt(x.d)}</p>`).join('')}</div>` : ''}
     <fieldset id="ponct-box" ${state.type === 'ponctuel' ? '' : 'hidden'}><legend>Intervention</legend>
-      <div class="grid2"><label class="f" data-req="label"><span>Type d’intervention</span><select name="label">${PONCTUELS.map(x => `<option ${x === s.label ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <div class="grid2"><label class="f" data-req="label"><span>Type d’intervention</span><select name="label">${intervOptions(s.label)}</select></label>
       <label class="f"><span>Précision <small>(facultatif)</small></span><input name="labelMore" placeholder="Ex. : changement joint de pompe"></label></div>
+      <div id="ponct-check"></div>
     </fieldset>
     <fieldset><legend>Constantes <small class="hint" id="const-opt" ${state.type === 'ponctuel' ? '' : 'hidden'}>(facultatives en ponctuel)</small></legend>
       <p class="hint">Touche la teinte la plus proche de ton comparateur ou de ta bandelette, ou tape la valeur exacte.</p>
@@ -1704,11 +1920,12 @@ function openValidation(stopId) {
     <fieldset><legend>Photo du bassin <small class="hint" id="photo-opt">${state.type === 'ponctuel' ? '(facultative)' : '(obligatoire)'}</small></legend>
       ${assets ? `<input type="file" accept="image/*" capture="environment" id="vphoto" hidden><div class="photo-prev" id="photoprev"></div><button type="button" class="btn" data-v="photo" style="justify-self:start">${ICON.cam} Prendre la photo</button>` : `<p class="hint">L’envoi de photos n’est pas disponible dans cette vue.</p>`}
     </fieldset>
+    <div id="eqv"></div>
     <label class="f"><span>Remarques</span><textarea name="remarks" rows="3" placeholder="État du bassin, du local technique, observations…"></textarea></label>
     ${guest ? '' : `<label class="f"><span>Besoins pour le prochain passage</span><textarea name="nextNote" rows="2" placeholder="Ex. : apporter une poche filtrante, contrôler la cellule"></textarea><small>S’affiche sur le prochain passage de ${esc(p.name)} et dans les rappels du jour.</small></label>
     <fieldset><legend>Besoins produits</legend><div id="needrows"></div><button type="button" class="btn ghost sm" data-v="add-need" style="justify-self:start">+ Ajouter un besoin produit</button></fieldset>`}
     <fieldset><legend>Facturation</legend>
-      <div class="grid2"><label class="f" data-req="price"><span>Prix du passage <small>(${priceLabel()})</small></span><input name="price" inputmode="decimal" value="${esc(p.price ?? '')}"></label>
+      <div class="grid2"><label class="f" data-req="price"><span id="price-lab">${state.type === 'ponctuel' ? 'Prix de l’intervention' : 'Prix du passage'} <small>(${priceLabel()})</small></span><input name="price" inputmode="decimal" value="${esc(state.type === 'ponctuel' ? priceIn((intervByName(s.label) || {}).price) : priceIn(p.price))}"></label>
       <label class="f"><span>Date du passage</span><input type="date" name="date" value="${vDate}"></label></div>
     </fieldset>
     <div id="verr" class="errors" hidden></div>
@@ -1759,13 +1976,47 @@ function openValidation(stopId) {
     box.innerHTML = h;
   };
   const renderRows = () => { $('#prodrows', el).innerHTML = rowsHtml(state.products, 'prod'); const nr = $('#needrows', el); if (nr) nr.innerHTML = rowsHtml(state.needs, 'need'); };
+  let priceTouched = false;
+  const curModel = () => intervByName(f.elements.label.value);
+  const renderCheck = () => {
+    const m = curModel(), box = $('#ponct-check', el), items = m && m.checklist ? m.checklist.filter(Boolean) : [];
+    box.innerHTML = items.length ? `<div class="checklist"><span class="sub">À faire pendant l’intervention</span>${items.map((t, i) => `<label class="check"><input type="checkbox" data-ck="${i}"> ${esc(t)}</label>`).join('')}</div>` : '';
+  };
+  const autoPrice = () => {
+    if (priceTouched) return;
+    const m = curModel();
+    f.elements.price.value = state.type === 'ponctuel' ? priceIn(m && m.price) : priceIn(p.price);
+    $('#price-lab', el).firstChild.textContent = state.type === 'ponctuel' ? 'Prix de l’intervention ' : 'Prix du passage ';
+  };
+  f.elements.price.addEventListener('input', () => { priceTouched = true; });
+  const filterMode = () => state.type === 'ponctuel' && (curModel() || {}).id === 'filtre';
+  const renderEq = () => {
+    const box = $('#eqv', el); if (!box) return;
+    const fm = filterMode(), showAdd = fm && !!media && !eqList.some(e => FILTER_EQ.includes(e.type));
+    eqList.forEach((e, i) => { if (!state.eqTouched.has(i)) state.eqSel[i] = fm && FILTER_EQ.includes(e.type) ? 'neuf' : ''; });
+    if (!state.eqAddTouched) state.eqAdd = showAdd;
+    if (!eqList.length && !showAdd) { box.innerHTML = ''; return; }
+    const det = box.querySelector('details');
+    const open = fm || (det ? det.open : eqList.some(e => { const d = eqStatus(e, vDate); return eqAttn(d) || d.level === 'unknown'; }));
+    box.innerHTML = `<details class="eqv" ${open ? 'open' : ''}><summary>Matériel <small class="hint">état constaté, facultatif</small></summary><div class="eqvbody">
+      ${eqList.map((e, i) => `<div class="eqvrow" data-eq="${i}"><div class="eqvh"><b>${esc(eqLabel(e))}</b>${e.model ? `<span class="muted">${esc(e.model)}</span>` : ''}${eqBadge(eqStatus(e, vDate))}</div>
+        <div class="seg eqseg" role="radiogroup" aria-label="État : ${esc(eqLabel(e))}">${[['', 'Non vu'], ['bon', 'Bon'], ['use', 'Usé'], ['hs', 'À changer'], ['neuf', 'Changé']].map(([v, l]) => `<label><input type="radio" name="eq${i}" value="${v}" ${state.eqSel[i] === v ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('')}
+      ${showAdd ? `<label class="check"><input type="checkbox" data-eqadd ${state.eqAdd ? 'checked' : ''}> Ajouter « ${esc(EQUIP[media].label)} » à la fiche, changé ce jour</label>` : ''}
+      <p class="hint">« Changé » met la date de pose au mois du passage. Noté bon : plus signalé pendant 6 mois. Usé ou à changer : signalé jusqu’au remplacement.</p></div></details>`;
+  };
+  f.elements.label.addEventListener('change', () => { renderCheck(); autoPrice(); renderEq(); });
+  renderCheck(); renderEq();
   const setType = t => {
     state.type = t; $('#ponct-box', el).hidden = t !== 'ponctuel'; $('#const-opt', el).hidden = t !== 'ponctuel';
     $('#photo-opt', el).textContent = t === 'ponctuel' ? '(facultative)' : '(obligatoire)';
+    autoPrice(); renderEq();
   };
   applyWinter(); renderRows(); renderAnalysis();
   el.addEventListener('input', e => {
     const t = e.target;
+    const eqr = t.closest('.eqvrow');
+    if (eqr && t.type === 'radio') { const i = +eqr.dataset.eq; state.eqSel[i] = t.value; state.eqTouched.add(i); return; }
+    if (t.hasAttribute('data-eqadd')) { state.eqAdd = t.checked; state.eqAddTouched = true; return; }
     const sugg = t.closest('.sugg[data-sk]');
     if (sugg && t.dataset.sf) {
       const k = sugg.dataset.sk, sa = state.sadd[k] = state.sadd[k] || {};
@@ -1870,8 +2121,13 @@ function openValidation(stopId) {
       treat: !tr ? null : tr === 'electrolyseur' ? (winter ? { kind: tr, winter: true, value: vals.galets, unit: 'galets' } : { kind: tr, value: vals.prod, unit: p.elecUnit || '%' }) : { kind: tr, value: tr === 'liquide' ? vals.redox : vals.galets, unit: tr === 'liquide' ? 'mV' : 'galets' },
       photoId: state.photo ? state.photo.id : null, photoAt: state.photo ? state.photo.at : null,
       remarks: f.elements.remarks.value.trim(), nextNote: f.elements.nextNote ? f.elements.nextNote.value.trim() : '', price,
+      checklist: ent ? null : (() => { const m = intervByName(f.elements.label.value), it = m && m.checklist ? m.checklist.filter(Boolean) : []; return it.length ? it.map((t, i) => ({ t, done: !!(f.querySelector(`[data-ck="${i}"]`) || {}).checked })) : null; })(),
       products, doses, createdAt: Date.now()
     };
+    const eqAddNow = state.eqAdd && filterMode() && !!media && !eqList.some(e => FILTER_EQ.includes(e.type));
+    const eqNoted = eqList.map((e, i) => state.eqSel[i] ? { type: e.type, label: eqLabel(e), model: e.model || '', s: state.eqSel[i] } : null).filter(Boolean);
+    if (eqAddNow) eqNoted.push({ type: media, label: EQUIP[media].label, model: '', s: 'neuf', added: true });
+    if (eqNoted.length) visit.equip = eqNoted;
     const g2 = guest ? { name: gname, address: f.elements.gaddr.value.trim(), phone: f.elements.gphone.value.trim() } : null;
     if (g2) visit.guest = g2;
     const ops = [put('visits', vid, visit)];
@@ -1889,11 +2145,157 @@ function openValidation(stopId) {
     const newNote = visit.nextNote ? { text: visit.nextNote, date, from: vid } : (keepOld ? old : null);
     if (JSON.stringify(newNote) !== JSON.stringify(old)) poolPatch.pendingNote = newNote;
     if (tr === 'electrolyseur' && winter !== !!p.elecWinter) poolPatch.elecWinter = winter;
+    if (eqNoted.length) {
+      const eqUpd = eqList.map((e, i) => state.eqSel[i] ? eqApply(e, state.eqSel[i], date, vid) : e);
+      if (eqAddNow) eqUpd.push({ type: media, model: '', installed: month, life: null, checks: [{ d: date, s: 'neuf', v: vid }], addedBy: vid });
+      poolPatch.equipment = eqUpd;
+    }
     if (!guest && Object.keys(poolPatch).length) ops.push(upd('pools', p.id, poolPatch));
     const btn = el.querySelector('[data-v="save"]'); btn.disabled = true; btn.textContent = 'Enregistrement…';
     const ok = await run(ops, autoNeeds.length ? `Passage validé · ${autoNeeds.map(n => `${n.qty} × ${n.unit} de ${n.name}`).join(', ')} à prévoir` : 'Passage validé');
-    if (ok) closeSheet(); else { btn.disabled = false; btn.textContent = 'Valider le passage'; }
+    if (ok) { closeSheet(); if ((settings().report || {}).auto !== false) openReport(vid, { id: vid, ...visit }); } else { btn.disabled = false; btn.textContent = 'Valider le passage'; }
   }
+}
+
+/* ---------- Compte-rendu client : image 1080 × 1350 (modèle « Carte postale », charte Aqua Prestige) ---------- */
+const RC = { nuit: '#0F2A3D', chaux: '#FBF9F4', sable: '#D8C9AB', mer: '#1B4F6B', txt: '#33414D', gris: '#5A636B' };
+const F_BOD = '"Bodoni Moda", "Bodoni 72", Didot, "Times New Roman", serif';
+const F_JOST = 'Jost, "Avenir Next", Futura, "Helvetica Neue", sans-serif';
+const REPORT_PARAM = { ...PARAM_OF, choc: 'cl', liquide: 'cl', galet: 'cl' };
+async function reportFonts() {
+  if (!document.fonts || !document.fonts.load) return;
+  const wait = new Promise(r => setTimeout(r, 2500));
+  await Promise.race([Promise.all([`400 60px "Bodoni Moda"`, `italic 400 28px "Bodoni Moda"`, `500 18px Jost`, `400 24px Jost`].map(f => document.fonts.load(f).catch(() => null))), wait]);
+}
+function rSpaced(x, text, px, py, sp, align = 'left') {
+  const ch = [...String(text)], w = ch.reduce((a, c) => a + x.measureText(c).width, 0) + sp * Math.max(0, ch.length - 1);
+  let cx = align === 'right' ? px - w : align === 'center' ? px - w / 2 : px;
+  const ta = x.textAlign; x.textAlign = 'left';
+  ch.forEach(c => { x.fillText(c, cx, py); cx += x.measureText(c).width + sp; });
+  x.textAlign = ta; return w;
+}
+function rLines(x, text, maxW, maxLines) {
+  const words = String(text).split(/\s+/), out = []; let cur = '';
+  for (const w of words) { const t = cur ? cur + ' ' + w : w; if (x.measureText(t).width <= maxW || !cur) cur = t; else { out.push(cur); cur = w; } }
+  if (cur) out.push(cur);
+  if (out.length > maxLines) { out.length = maxLines; let l = out[maxLines - 1]; while (l && x.measureText(l + '…').width > maxW) l = l.slice(0, -1); out[maxLines - 1] = l + '…'; }
+  return out;
+}
+const rImg = blob => new Promise((res, rej) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { res(im); setTimeout(() => URL.revokeObjectURL(u), 1000); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('photo illisible')); }; im.src = u; });
+function reportData(v) {
+  const th = settings().th, p = S.pools[v.poolId];
+  const name = p ? p.name : v.guest ? v.guest.name : 'Client';
+  const d = L.parse(v.date);
+  const dateTxt = `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  let timeTxt = '';
+  if (v.at && /T\d\d:\d\d/.test(v.at)) { const m = +v.at.slice(11, 13) * 60 + +v.at.slice(14, 16) - 60; if (m >= 0) timeTxt = `Passage de ${hmS(m)}`; }
+  const fixed = k => (v.doses || []).some(x => { const pr = S.products[x.productId]; return pr && REPORT_PARAM[pr.kind] === k && +x.added > 0; }) || (v.products || []).some(x => { const pr = S.products[x.productId]; return pr && REPORT_PARAM[pr.kind] === k; });
+  const reads = [['cl', 'Chlore libre', 'ppm'], ['ph', 'pH', ''], ['tac', 'TAC', 'ppm'], ['cya', 'Stabilisant', 'ppm']].filter(([k]) => v[k] != null && v[k] !== '').map(([k, label, unit]) => {
+    const val = +v[k], t = th[k] || {}, ok = val >= t.min && val <= t.max;
+    const value = k === 'ph' || k === 'cl' ? val.toLocaleString('fr-FR', { minimumFractionDigits: k === 'ph' ? 1 : 0, maximumFractionDigits: 1 }) : nf(val, 0);
+    return { label, value, unit, status: ok ? 'idéal' : fixed(k) ? 'corrigé' : 'à surveiller' };
+  });
+  const added = (v.products || []).filter(x => x.name).map(x => `${x.name}${x.used != null && x.used !== '' ? ' ' + nf(+x.used, 2) + (x.usedUnit ? ' ' + x.usedUnit : '') : x.packs > 0 ? ' ' + x.packs + ' × ' + (x.pack || '') : ''}`.trim());
+  const fmV = (intervByName(String(v.label || '').split(' – ')[0]) || {}).id === 'filtre';
+  const done = [...(v.checklist || []).filter(c => c.done).map(c => c.t), ...(v.equip || []).filter(x => x.s === 'neuf' && !(fmV && FILTER_EQ.includes(x.type))).map(x => 'Remplacement : ' + x.label.charAt(0).toLowerCase() + x.label.slice(1))];
+  const next = p ? Object.values(S.stops).filter(x => x.poolId === p.id && x.date > v.date && x.status !== 'fait').sort((a, b) => a.date.localeCompare(b.date))[0] : null;
+  const nextTxt = next ? (() => { const x = L.parse(next.date); return `${DOW_LONG[L.dow(next.date)].toLowerCase()} ${x.getDate()} ${MONTHS[x.getMonth()]}`; })() : '';
+  return { name, dateTxt, timeTxt, reads, added, done, nextTxt, kind: v.type === 'ponctuel' ? (v.label || 'Intervention') : 'Compte-rendu d’entretien' };
+}
+async function buildReport(v) {
+  await reportFonts();
+  const R = { ...DEFAULTS.report, ...(settings().report || {}) }, D = reportData(v);
+  const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d'); x.textBaseline = 'alphabetic';
+  x.fillStyle = RC.chaux; x.fillRect(0, 0, W, H);
+  let img = null;
+  if (v.photoId) { try { const b = await LocalDB.getBlob(v.photoId); if (b) img = await rImg(b); } catch { } }
+  const L0 = 56, R0 = W - 56, CW = R0 - L0, FY = H - 44;
+  const items = [D.done.length ? ['Réalisé', D.done.join(', ')] : null, D.added.length ? ['Ajouté aujourd’hui', D.added.join(', ')] : null, D.nextTxt ? ['Prochain passage', D.nextTxt] : null].filter(Boolean)
+    .map(([label, text]) => { x.font = `500 25px ${F_JOST}`; const head = label + ' · ', lw = x.measureText(head).width; x.font = `400 25px ${F_JOST}`; return { head, lw, lines: rLines(x, text, CW - lw, 2) }; });
+  if (items.length >= 3) items.forEach(it => { if (it.lines.length > 1) { x.font = `400 25px ${F_JOST}`; it.lines = rLines(x, it.lines.join(' '), CW - it.lw, 1); } });
+  const itemsTop = D.reads.length ? 50 : 58;
+  const need = 191 + (D.reads.length ? 173 : 0) + (items.length ? itemsTop + items.reduce((a, it) => a + 34 * it.lines.length + 10, 0) : 0);
+  const PH = Math.round(Math.max(img ? 560 : 260, Math.min(img ? 860 : 420, FY - 76 - need)));
+  if (img) { const k = Math.max(W / img.naturalWidth, PH / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k; x.save(); x.beginPath(); x.rect(0, 0, W, PH); x.clip(); x.drawImage(img, (W - w) / 2, (PH - h) / 2, w, h); x.restore(); }
+  else { x.fillStyle = RC.nuit; x.fillRect(0, 0, W, PH); }
+  // Logo clair sur photo sombre, logo nuit sur photo claire (mesure de la luminosité sous le logo).
+  let bright = false;
+  if (img) { try { const px = x.getImageData(40, 40, 240, 96).data; let sum = 0; for (let i = 0; i < px.length; i += 16) sum += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; bright = sum / (px.length / 16) > 0.62; } catch { } }
+  x.save(); if (img && !bright) { x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 14; }
+  x.fillStyle = bright ? RC.nuit : RC.chaux; x.font = `500 24px ${F_BOD}`;
+  rSpaced(x, R.l1 || '', 48, 68, 7.2); rSpaced(x, R.l2 || '', 48, 98, 7.2);
+  x.fillStyle = bright ? RC.mer : RC.sable; x.font = `500 10px ${F_JOST}`; rSpaced(x, String(R.l3 || '').toUpperCase(), 48, 120, 4.2);
+  x.restore();
+  let y = PH + 48 + 19;
+  x.fillStyle = RC.mer; x.font = `500 19px ${F_JOST}`;
+  rSpaced(x, `${D.kind} · ${D.dateTxt}`.toUpperCase(), L0, y, 4.6);
+  y += 28 + 64;
+  let tw = 0;
+  if (D.timeTxt) { x.fillStyle = RC.gris; x.font = `400 23px ${F_JOST}`; tw = x.measureText(D.timeTxt).width; x.textAlign = 'right'; x.fillText(D.timeTxt, R0, y); x.textAlign = 'left'; }
+  let ns = 68; do { x.font = `400 ${ns}px ${F_BOD}`; if (x.measureText(D.name).width <= CW - tw - 28) break; ns -= 2; } while (ns > 30);
+  x.fillStyle = RC.nuit; x.fillText(D.name, L0, y);
+  y += 30; x.fillStyle = RC.sable; x.fillRect(L0, y, CW, 2); y += 2;
+  if (D.reads.length) {
+    const gap = 24, cw = (CW - gap * 3) / 4; y += 30;
+    D.reads.forEach((r, i) => {
+      const cx = L0 + i * (cw + gap);
+      x.fillStyle = RC.gris; x.font = `500 17px ${F_JOST}`; rSpaced(x, r.label.toUpperCase(), cx, y + 15, 3.4);
+      x.fillStyle = RC.nuit; x.font = `400 60px ${F_BOD}`; x.fillText(r.value, cx, y + 15 + 62);
+      x.fillStyle = RC.gris; x.font = `400 21px ${F_JOST}`; x.fillText([r.unit, r.status].filter(Boolean).join(' · '), cx, y + 15 + 62 + 34);
+    });
+    y += 15 + 62 + 34 + 30; x.fillStyle = RC.sable; x.fillRect(L0, y, CW, 2); y += 2;
+  }
+  y += itemsTop;
+  items.forEach(({ head, lw, lines }) => {
+    if (y > FY - 60) return;
+    x.fillStyle = RC.txt; x.font = `500 25px ${F_JOST}`; x.fillText(head, L0, y);
+    x.font = `400 25px ${F_JOST}`; lines.forEach((l, i) => x.fillText(l, L0 + lw, y + i * 34));
+    y += 34 * lines.length + 10;
+  });
+  x.fillStyle = RC.nuit; x.font = `italic 400 28px ${F_BOD}`; x.fillText(R.slogan || '', L0, FY);
+  x.fillStyle = RC.gris; x.font = `500 17px ${F_JOST}`; rSpaced(x, String(R.site || '').toUpperCase(), R0, FY, 3.7, 'right');
+  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('image vide')), 'image/jpeg', 0.9));
+}
+function greetName(name) {
+  const n = String(name || '').trim(), CAPS = /^[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ'’-]+$/;
+  const cap = w => CAPS.test(w) ? w.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : w;
+  const m = n.match(/^(M\.?\s*(?:&|et)\s*Mme\.?|Mme\.?|Mlle\.?|Mr\.?|M\.|Monsieur|Madame)\s+(.+)$/i);
+  const words = (m ? m[2] : n).split(/\s+/).filter(Boolean), up = words.filter(w => CAPS.test(w)), low = words.filter(w => !CAPS.test(w));
+  if (!m) return [...low, ...up.map(cap)].join(' ');
+  const c = m[1].replace(/\s+/g, ' ').trim();
+  const civ = /&|et/i.test(c) ? 'M. et Mme' : /^mme/i.test(c) || /^madame/i.test(c) ? 'Mme' : /^mlle/i.test(c) ? 'Mlle' : 'M.';
+  return `${civ} ${(up.length ? up : words).map(cap).join(' ')}`;
+}
+function reportMessage(v) {
+  const p = S.pools[v.poolId], name = p ? p.name : v.guest ? v.guest.name : '';
+  const d = L.parse(v.date), when = v.date === today() ? 'du jour' : `du ${d.getDate() === 1 ? '1er' : d.getDate()} ${MONTHS[d.getMonth()]}`;
+  const tpl = (settings().report || {}).message || DEFAULTS.report.message;
+  return tpl.replace(/\{client\}/g, greetName(name) || '').replace(/\{date\}/g, when).replace(/\s+,/g, ',').replace(/Bonjour\s+,/, 'Bonjour,');
+}
+async function openReport(vid, visitObj) {
+  const v = visitObj || S.visits[vid]; if (!v) { toast('Passage introuvable.', true); return; }
+  const p = S.pools[v.poolId], nm = p ? p.name : v.guest ? v.guest.name : 'client';
+  const el = openSheet({
+    title: 'Compte-rendu client',
+    html: `<div class="form"><label class="f"><span>Message</span><textarea id="rp-msg" rows="3">${esc(reportMessage(v))}</textarea><small>Envoyé avec l’image et copié : si l’appli ne le reprend pas, colle-le.</small></label><div class="rp-prev"><p class="loading">Préparation de l’image…</p></div><p class="hint">L’heure indiquée est celle de la validation moins 1 h.</p></div>`,
+    foot: `<button class="btn primary" data-v="share" disabled>Envoyer au client</button>`
+  });
+  let blob;
+  try { blob = await buildReport(v); } catch (e) { $('.rp-prev', el).innerHTML = `<p class="errors">Image impossible à créer : ${esc(e.message || String(e))}</p>`; return; }
+  const url = URL.createObjectURL(blob), fname = `Compte-rendu ${nm} ${v.date}.jpg`.replace(/[\\/:*?"<>|]/g, '');
+  const file = new File([blob], fname, { type: 'image/jpeg' });
+  $('.rp-prev', el).innerHTML = `<img src="${url}" alt="Aperçu du compte-rendu envoyé au client">`;
+  const btn = el.querySelector('[data-v="share"]'); btn.disabled = false;
+  let canShare = false; try { canShare = !!(navigator.canShare && navigator.canShare({ files: [file] })); } catch { }
+  if (!canShare) btn.textContent = 'Enregistrer l’image';
+  el.addEventListener('click', async e => {
+    if (!e.target.closest('[data-v="share"]')) return;
+    const text = ($('#rp-msg', el).value || '').trim();
+    if (text && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => { });
+    if (canShare) { try { await navigator.share(text ? { files: [file], text } : { files: [file] }); } catch (er) { if (er && er.name !== 'AbortError') toast('Partage impossible : ' + (er.message || er.name), true); } }
+    else { const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove(); if (text) toast('Image enregistrée · message copié'); }
+  });
 }
 
 function openVisit(id) {
@@ -1903,7 +2305,9 @@ function openVisit(id) {
   const el = openSheet({
     title: `${p ? p.name : v.guest ? v.guest.name : 'Passage'} · ${dateFr(v.date)}`,
     html: `<div class="form vdetail">
-      <p class="muted">${esc(v.label || 'Entretien')} · validé ${v.at ? 'à ' + v.at.slice(11, 16).replace(':', 'h') : ''}</p>
+      <p class="muted">${esc(v.label || 'Entretien')} · validé ${v.at && !isNaN(new Date(v.at)) ? 'à ' + hmS(new Date(v.at).getHours() * 60 + new Date(v.at).getMinutes()) : ''}</p>
+      ${v.checklist && v.checklist.length ? `<div><b>Liste de l’intervention</b><ul class="cklist">${v.checklist.map(c => `<li class="${c.done ? 'ok' : 'no'}">${c.done ? '✓' : '–'} ${esc(c.t)}</li>`).join('')}</ul></div>` : ''}
+      ${v.equip && v.equip.length ? `<div><b>Matériel</b><ul>${v.equip.map(x => `<li>${esc(x.label)}${x.model ? ' · ' + esc(x.model) : ''} : ${x.s === 'neuf' ? (x.added ? 'changé, ajouté à la fiche' : 'changé') : EQ_STATE[x.s].toLowerCase()}</li>`).join('')}</ul></div>` : ''}
       ${valueChips(v)}
       ${tr.value != null ? `<p><b>${tr.winter ? 'Électrolyseur en hivernage' : esc(TRAITEMENT[tr.kind] || '')}</b> : ${nf(tr.value, 1)} ${esc(tr.unit || '')}${v.sel != null ? ` · sel ${nf(v.sel, 1)} g/L` : ''}</p>` : ''}
       ${v.doses && v.doses.length ? `<div><b>Corrections</b><ul>${v.doses.map(d => `<li>${esc(d.name)} : dose ${nf(d.needed, 2)} ${esc(d.unit)}, ${nf(d.added, 2)} ${esc(d.unit)} mis${d.rest > 0 ? `, reste ${nf(d.rest, 2)} ${esc(d.unit)}` : ''}</li>`).join('')}</ul></div>` : ''}
@@ -1912,16 +2316,20 @@ function openVisit(id) {
       ${v.remarks ? `<div><b>Remarques</b><p>${esc(v.remarks)}</p></div>` : ''}
       ${v.nextNote ? `<div><b>Pour le passage suivant</b><p>${esc(v.nextNote)}</p></div>` : ''}
       <p>Prix du passage : ${eur(v.price)}</p>
+      <button class="btn" data-v="report" style="justify-self:start">Compte-rendu client</button>
       <button class="btn ghost danger" data-v="delete" style="justify-self:start">Supprimer ce passage</button>
-      <p class="hint">La suppression retire aussi ses lignes de facturation et remet le passage « à faire » dans le planning.</p>
+      <p class="hint">La suppression retire aussi ses lignes de facturation et ce qu’il a noté sur le matériel, et remet le passage « à faire » dans le planning.</p>
     </div>`
   });
   el.addEventListener('click', async e => {
+    if (e.target.closest('[data-v="report"]')) { closeSheet(); openReport(id); return; }
     const b = e.target.closest('[data-v="delete"]'); if (!b) return;
     if (!armed(b, 'Confirmer la suppression')) return;
     const ops = [del('visits', id)];
     Object.values(S.lines).filter(l => l.refId === id).forEach(l => ops.push(del('lines', l.id)));
     if (v.stopId && S.stops[v.stopId]) ops.push(upd('stops', v.stopId, { status: 'prevu', visitId: null }));
+    const pl = v.poolId && S.pools[v.poolId], eqU = pl && v.equip ? eqUndo(pl.equipment, id) : null;
+    if (eqU) ops.push(upd('pools', v.poolId, { equipment: eqU }));
     closeSheet();
     const ok = await run(ops, 'Passage supprimé');
     if (ok && v.photoId && assets) assets.delete(v.photoId).catch(() => { });
@@ -1931,7 +2339,7 @@ function openVisit(id) {
 /* ========== PISCINES ========== */
 function poolCard(p) {
   const st = settings(), hist = poolVisits(p.id), last = hist[hist.length - 1];
-  const eqWarn = (p.equipment || []).some(e => { const d = L.equipDue(e, st.equipLife[EQUIP[e.type] && EQUIP[e.type].life], L.ym(today())); return d && d.level !== 'ok'; });
+  const eqWarn = (p.equipment || []).some(e => eqAttn(eqStatus(e)));
   const f = L.freqFor(p, today());
   return `<button class="pcard" data-action="pool" data-id="${p.id}">
     ${p.photoId ? `<img data-blob="${esc(p.photoId)}" src="${blobSrc(p.photoId)}" alt="" loading="lazy">` : `<span class="pthumb ${townClass(town(p.address))}">${ICON.drop}</span>`}
@@ -1979,10 +2387,9 @@ function viewPool(id) {
   const freqNotes = [fm.includes(0.25) ? `1 par mois : ${+p.monthWeek > 1 ? (+p.monthWeek) + 'e' : '1re'} semaine du mois` : '', fm.includes(0.5) ? `1 toutes les 2 semaines : semaines ${+p.parity ? 'impaires' : 'paires'}` : ''].filter(Boolean).join(' · ');
   const dims = p.dims && (p.dims.L || p.dims.l) ? `${nf(p.dims.L, 2)} × ${nf(p.dims.l, 2)} m, prof. moy. ${nf(p.dims.p, 2)} m` : '';
   const acc = p.access || {};
-  const eq = (p.equipment || []).map(e => {
-    const d = L.equipDue(e, st.equipLife[EQUIP[e.type] && EQUIP[e.type].life], nowYm);
-    const badge = d ? `<span class="badge ${d.level === 'ok' ? 'ok' : d.level}">${d.level === 'bad' ? 'À remplacer' : d.level === 'warn' ? 'Bientôt' : 'OK'} · ${monthLabel(d.due)}</span>` : '';
-    return `<div class="eq"><div><b>${esc(EQUIP[e.type] ? EQUIP[e.type].label : e.type)}</b>${e.model ? ` · ${esc(e.model)}` : ''}<br><span class="muted sm">${e.installed ? 'Posé en ' + monthLabel(String(e.installed).slice(0, 7)) : 'Date de pose inconnue'}</span></div>${badge}</div>`;
+  const eq = (p.equipment || []).map((e, i) => {
+    const d = eqStatus(e);
+    return `<button class="eq" data-action="equip" data-id="${id}" data-i="${i}"><div><b>${esc(eqLabel(e))}</b>${e.model ? ` · ${esc(e.model)}` : ''}<br><span class="muted sm">${eqInstTxt(e.installed)}${d.last ? ' · ' + eqCheckTxt(d.last) : ''}</span></div>${eqBadge(d)}</button>`;
   }).join('');
   const mm = k => `<div class="measure"><span>${PARAMS[k].label}${PARAMS[k].unit ? ' (' + PARAMS[k].unit + ')' : ''}</span>${last && last[k] != null ? `<b class="num">${nf(last[k], PARAMS[k].d)}</b>` : '<b class="muted">–</b>'}${spark(hist.map(v => v[k]), st.th[k], PARAMS[k].label)}</div>`;
   const histRows = [...hist].reverse().slice(0, 40).map(v => `<button class="hrow" data-action="visit" data-id="${v.id}">${v.photoId ? `<img data-blob="${esc(v.photoId)}" src="${blobSrc(v.photoId)}" alt="" loading="lazy">` : ''}<span class="hb"><span><b>${dateFr(v.date)}</b> · ${esc(v.label || 'Entretien')}</span>${valueChips(v)}${v.remarks ? `<span class="muted sm">${esc(v.remarks.slice(0, 110))}</span>` : ''}</span></button>`).join('');
@@ -2010,7 +2417,7 @@ function viewPool(id) {
       </dl>
       ${p.phone || p.email ? `<div class="contact">${p.phone ? `<span>${esc(p.phone)}</span><button class="btn sm ghost" data-action="copy" data-text="${esc(p.phone)}">Copier le numéro</button>` : ''}${p.email ? `<span>${esc(p.email)}</span><button class="btn sm ghost" data-action="copy" data-text="${esc(p.email)}">Copier l’e-mail</button>` : ''}</div>` : ''}
       </section>
-      <section class="card"><h2>Matériel</h2>${eq ? `<div class="eqlist">${eq}</div>` : '<p class="muted">Aucun matériel renseigné. Ajoute la pompe, le filtre et la cellule dans « Modifier » pour être prévenu des remplacements.</p>'}</section>
+      <section class="card"><h2>Matériel</h2>${eq ? `<div class="eqlist">${eq}</div><p class="hint">Touche un équipement pour noter son état ou son remplacement.</p>` : '<p class="muted">Aucun matériel renseigné. Ajoute la pompe, le filtre et la cellule dans « Modifier », même sans date exacte : tu noteras ensuite leur état pendant les passages.</p>'}</section>
     </div>
     <section class="card"><h2>Dernières mesures</h2>${hist.length ? `<div class="measures">${mm('ph')}${mm('cl')}${mm('tac')}${mm('cya')}</div><p class="hint">La bande verte correspond à la plage idéale réglée dans Réglages.</p>` : '<p class="muted">Aucune mesure pour l’instant.</p>'}</section>
     ${p.notes ? `<section class="card"><h2>Notes</h2><p style="white-space:pre-line">${esc(p.notes)}</p></section>` : ''}
@@ -2024,16 +2431,20 @@ function openPoolForm(id) {
   const p = id ? clone(S.pools[id]) : { active: true, freqByMonth: FREQ_DEFAULT.slice(), monthWeek: 1, parity: L.isoWeek(today()) % 2, prefDays: [], duration: 45, price: '', filtration: 'sable', coverage: 'volet', treatment: 'electrolyseur', elecUnit: '%', access: {}, equipment: [], dims: {} };
   const fbm = MONTHS.map((_, i) => L.freqFor(p, `2000-${L.pad(i + 1)}-15`));
   const futureStops = id ? Object.values(S.stops).filter(s => s.poolId === id && s.status !== 'fait' && s.type !== 'ponctuel' && !s.priority && s.date >= today()) : [];
-  const state = { equipment: (p.equipment || []).map(e => ({ ...e })), photoId: p.photoId || null, uploading: false };
+  const precOf = i => /^\d{4}$/.test(String(i || '')) ? 'annee' : i ? 'mois' : 'inconnue';
+  const state = { equipment: (p.equipment || []).map(e => ({ ...e, prec: precOf(e.installed) })), photoId: p.photoId || null, uploading: false };
   const opts = (obj, sel) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(v)}</option>`).join('');
   const fopts = (sel, short) => FREQ.map(([v, l, s]) => `<option value="${v}" ${sel !== '' && +sel === v ? 'selected' : ''}>${short ? s : l}</option>`).join('');
   const acc = p.access || {};
   const wk = L.isoWeek(today());
-  const eqHtml = () => state.equipment.length ? state.equipment.map((e, i) => `<div class="prow" data-i="${i}">
+  const defLife = t => { const k = EQUIP[t] && EQUIP[t].life; return k ? st.equipLife[k] : null; };
+  const eqHtml = () => state.equipment.length ? state.equipment.map((e, i) => `<div class="prow eqrow" data-i="${i}">
       <select data-f="type" aria-label="Type de matériel">${opts(Object.fromEntries(Object.entries(EQUIP).map(([k, v]) => [k, v.label])), e.type)}</select>
-      <input data-f="model" value="${esc(e.model || '')}" placeholder="Modèle" aria-label="Modèle" style="flex:1;min-width:120px">
-      <input data-f="installed" type="month" value="${esc(e.installed || '')}" aria-label="Date de pose" style="width:150px;flex:none">
-      <input data-f="life" inputmode="numeric" value="${esc(e.life ?? '')}" placeholder="Durée (mois)" aria-label="Durée de vie en mois" style="width:110px;flex:none">
+      <input data-f="model" value="${esc(e.model || '')}" placeholder="Modèle (facultatif)" aria-label="Modèle" style="flex:1 1 100%">
+      <label class="f"><span>Date de pose</span><select data-f="prec"><option value="mois" ${e.prec === 'mois' ? 'selected' : ''}>Mois connu</option><option value="annee" ${e.prec === 'annee' ? 'selected' : ''}>Année</option><option value="inconnue" ${e.prec === 'inconnue' ? 'selected' : ''}>Inconnue</option></select></label>
+      ${e.prec === 'mois' ? `<label class="f"><span>Mois de pose</span><input data-f="installed" type="month" value="${esc(/^\d{4}-\d{2}/.test(e.installed || '') ? e.installed.slice(0, 7) : '')}"></label>` : e.prec === 'annee' ? `<label class="f"><span>Année (environ)</span><input data-f="installed" inputmode="numeric" maxlength="4" placeholder="${new Date().getFullYear() - 3}" value="${esc(/^\d{4}$/.test(e.installed || '') ? e.installed : '')}"></label>` : ''}
+      <label class="f"><span>Durée de vie (mois)</span><input data-f="life" inputmode="numeric" value="${esc(e.life ?? '')}" placeholder="${defLife(e.type) ? defLife(e.type) + ' par défaut' : 'non suivie'}"></label>
+      ${e.prec === 'inconnue' ? '<p class="hint eqnote">Note son état pendant les passages ou depuis la fiche : bon, usé, à changer.</p>' : e.prec === 'annee' ? '<p class="hint eqnote">Le remplacement est estimé à partir du milieu de cette année.</p>' : ''}
       <button type="button" class="icon-btn" data-v="eq-del" aria-label="Retirer">${ICON.x}</button></div>`).join('') : '<p class="hint">Aucun matériel.</p>';
   const el = openSheet({
     title: id ? `Modifier · ${p.name}` : 'Nouvelle piscine',
@@ -2083,7 +2494,8 @@ function openPoolForm(id) {
     const t = e.target, row = t.closest('.prow');
     if (row && $('#eqrows', el).contains(row)) {
       const r = state.equipment[+row.dataset.i]; r[t.dataset.f] = t.value;
-      if (t.dataset.f === 'type' && !r.life) { const k = EQUIP[t.value] && EQUIP[t.value].life; if (k) { r.life = ''; } }
+      if (t.dataset.f === 'prec') { const i0 = String(r.installed || ''); r.installed = t.value === 'annee' ? i0.slice(0, 4) : t.value === 'mois' && /^\d{4}-\d{2}/.test(i0) ? i0 : ''; $('#eqrows', el).innerHTML = eqHtml(); }
+      else if (t.dataset.f === 'type') { const inp = row.querySelector('[data-f="life"]'); if (inp) inp.placeholder = defLife(t.value) ? defLife(t.value) + ' par défaut' : 'non suivie'; }
       return;
     }
     if (t.name === 'gps') gpsHint();
@@ -2113,7 +2525,7 @@ function openPoolForm(id) {
       const Lg = L.num(f.elements.dL.value), lg = L.num(f.elements.dl.value), pr = L.num(f.elements.dp.value);
       if (Lg && lg && pr) { f.elements.volume.value = String(L.round(Lg * lg * pr, 1)).replace('.', ','); toast(`Volume : ${nf(Lg * lg * pr, 1)} m³`); }
       else toast('Renseigne longueur, largeur et profondeur moyenne.', true);
-    } else if (a === 'eq-add') { state.equipment.push({ type: 'sable', model: '', installed: '', life: '' }); $('#eqrows', el).innerHTML = eqHtml(); }
+    } else if (a === 'eq-add') { state.equipment.push({ type: 'sable', model: '', installed: '', life: '', prec: 'mois' }); $('#eqrows', el).innerHTML = eqHtml(); }
     else if (a === 'eq-del') { state.equipment.splice(+b.closest('.prow').dataset.i, 1); $('#eqrows', el).innerHTML = eqHtml(); }
     else if (a === 'photo') $('#pphoto', el).click();
     else if (a === 'save') {
@@ -2123,6 +2535,8 @@ function openPoolForm(id) {
       if (!name) { errs.push('nom du client'); f.querySelector('[data-req="name"]').classList.add('missing'); }
       if (!volume || volume <= 0) { errs.push('volume du bassin'); f.querySelector('[data-req="volume"]').classList.add('missing'); }
       if (gpsRaw && !gps) { errs.push('coordonnées GPS (format non reconnu)'); f.querySelector('[data-req="gps"]').classList.add('missing'); }
+      const yNow = new Date().getFullYear();
+      state.equipment.forEach(e => { if (e.prec === 'annee' && String(e.installed || '').trim() && !(/^\d{4}$/.test(String(e.installed).trim()) && +e.installed >= 1970 && +e.installed <= yNow)) errs.push(`année de pose de ${eqLabel(e).toLowerCase()} (ex. ${yNow - 3})`); });
       const box = $('#perr', el);
       if (errs.length) { box.hidden = false; box.textContent = 'À corriger : ' + errs.join(', ') + '.'; box.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       const doc = {
@@ -2134,7 +2548,7 @@ function openPoolForm(id) {
         prefDays: $$('[name="prefDays"]:checked', f).map(i => +i.value),
         duration: L.num(v('duration')) || 40, price: L.num(v('price')),
         access: { gate: v('gate'), local: v('local'), keys: v('keys'), animals: v('animals'), contact: v('contact') },
-        equipment: state.equipment.map(e => ({ type: e.type, model: (e.model || '').trim(), installed: e.installed || '', life: L.num(e.life) })),
+        equipment: state.equipment.map(({ prec, ...e }) => { const i0 = String(e.installed || '').trim(); return { ...e, model: (e.model || '').trim(), installed: prec === 'annee' ? (/^\d{4}$/.test(i0) ? i0 : '') : prec === 'mois' ? (/^\d{4}-\d{2}/.test(i0) ? i0.slice(0, 7) : '') : '', life: L.num(e.life) }; }),
         photoId: state.photoId, notes: v('notes')
       };
       delete doc.id; delete doc.freqSeason; delete doc.freqOff; delete doc.incomplete;
@@ -2144,6 +2558,31 @@ function openPoolForm(id) {
       const ok = await run(ops, reset ? `Fiche enregistrée, ${futureStops.length} passage${futureStops.length > 1 ? 's' : ''} retiré${futureStops.length > 1 ? 's' : ''} du planning` : (id ? 'Fiche enregistrée' : 'Fiche créée'));
       if (ok) { closeSheet(); UI.poolId = pid; setTab('piscines'); }
     }
+  });
+}
+
+function openEquip(pid, idx) {
+  const p = S.pools[pid], i = +idx, e = p && (p.equipment || [])[i]; if (!e) return;
+  const d = eqStatus(e);
+  const hist = [...(e.checks || [])].sort((a, b) => a.d < b.d ? 1 : -1), prev = [...(e.prev || [])].reverse();
+  const el = openSheet({
+    title: eqLabel(e) + (e.model ? ' · ' + e.model : ''),
+    html: `<div class="form">
+      <div class="eqvh">${eqInstTxt(e.installed)}${eqBadge(d)}</div>
+      ${d.due ? `<p class="muted">Durée de vie ${d.life} mois : remplacement ${eqDueTxt(d)}${d.why === 'check' ? ', mais c’est ton dernier constat qui compte' : ''}.</p>` : d.level === 'unknown' || (d.level === 'none' && !d.instYm) ? '<p class="muted">Sans date de pose, l’appli ne calcule pas de remplacement. Note son état quand tu le vois : bon, il n’est plus signalé pendant 6 mois ; usé ou à changer, il reste signalé jusqu’au remplacement.</p>' : ''}
+      <div class="checklist"><span class="sub">Noter l’état aujourd’hui</span><div class="eqbtns">${['bon', 'use', 'hs'].map(k => `<button class="btn" data-s="${k}">${EQ_STATE[k]}</button>`).join('')}<button class="btn primary" data-s="neuf">Changé ce jour</button></div></div>
+      ${hist.length || prev.length ? `<div class="checklist"><span class="sub">Historique</span><ul class="eqhist">${hist.map(c => `<li>${dateFr(c.d)} · ${c.s === 'neuf' ? 'changé' : EQ_STATE[c.s].toLowerCase()}${c.v ? ' <span class="muted">(passage)</span>' : ''}</li>`).join('')}${prev.map(pv => `<li class="muted">Précédent : ${eqInstTxt(pv.installed).toLowerCase()}, remplacé le ${dateFr(pv.until)}</li>`).join('')}</ul></div>` : ''}
+      <div class="row-actions">${hist.length ? '<button class="btn ghost sm" data-v="pop">Effacer la dernière note</button>' : ''}<button class="btn ghost sm" data-v="edit">Modifier la fiche</button></div>
+    </div>`
+  });
+  el.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-s],[data-v]'); if (!b) return;
+    if (b.dataset.v === 'edit') { closeSheet(); openPoolForm(pid); return; }
+    if (b.dataset.v === 'pop' && !armed(b, 'Confirmer')) return;
+    const list = (S.pools[pid].equipment || []).slice(); if (!list[i]) return;
+    list[i] = b.dataset.v === 'pop' ? eqPop(list[i]) : eqApply(list[i], b.dataset.s, today());
+    closeSheet();
+    await run([upd('pools', pid, { equipment: list })], b.dataset.v === 'pop' ? 'Dernière note effacée' : `${eqLabel(e)} : ${b.dataset.s === 'neuf' ? 'changé, date de pose mise à jour' : 'noté ' + EQ_STATE[b.dataset.s].toLowerCase()}`);
   });
 }
 
@@ -2444,15 +2883,96 @@ function viewSettings() {
       ${Object.entries(st.equipLife).map(([k, v]) => fact(LIFE_LABEL[k] || k, v ? `${v} mois` : '')).join('')}
     </dl></section>
   </div>
+  <section class="card"><div class="card-head"><h2>Interventions ponctuelles</h2><button class="btn sm primary" data-action="interv" data-id="">+ Nouvelle</button></div>
+    <p class="hint">Modèles proposés quand tu ajoutes une intervention : durée prévue, prix (laisse vide pour le saisir à chaque fois) et liste à cocher sur place. Le prix reste modifiable au moment de valider.</p>
+    <div class="prodlist">${intervs().map(x => `<button class="prodrow" data-action="interv" data-id="${esc(x.id || '')}"><span><b>${esc(x.name)}</b><br><span class="muted sm">${dur(x.duration || 60)}${x.checklist && x.checklist.filter(Boolean).length ? ` · ${x.checklist.filter(Boolean).length} point${x.checklist.filter(Boolean).length > 1 ? 's' : ''} à cocher` : ''}</span></span><span>${x.price != null && x.price !== '' ? eur(x.price) : '<span class="muted">prix au passage</span>'}</span></button>`).join('')}</div>
+  </section>
+  <section class="card"><div class="card-head"><h2>Compte-rendu client</h2><button class="btn sm ghost" data-action="edit-settings" data-sec="report">Modifier</button></div><dl class="facts">
+      ${fact('Logo', esc([st.report.l1, st.report.l2].filter(Boolean).join(' ')) + (st.report.l3 ? ` · ${esc(st.report.l3)}` : ''))}${fact('Slogan', esc(st.report.slogan))}${fact('Site', esc(st.report.site))}${fact('Message', esc(st.report.message || DEFAULTS.report.message))}${fact('Après chaque passage', st.report.auto !== false ? 'Proposé automatiquement' : 'Depuis le détail du passage')}
+    </dl><p class="hint">Image envoyée au client : photo du passage, relevés, produits ajoutés et prochain passage. L’heure indiquée est celle de la validation moins 1 h.</p></section>
+  ${cloudCard()}
   <section class="card"><div class="card-head"><h2>Sauvegarde</h2><button class="btn sm primary" data-action="backup">Sauvegarder ou restaurer</button></div><dl class="facts">
       <div><dt>Dernière sauvegarde</dt><dd>${backupAge()}</dd></div><div><dt>Espace utilisé</dt><dd>${S.usage != null ? fmtBytes(S.usage) : '–'}</dd></div><div><dt>Stockage protégé</dt><dd>${S.persisted ? 'Oui' : 'Non demandé ou refusé'}</dd></div><div><dt>Version</dt><dd>${APP_VERSION}</dd></div>
-    </dl><p class="hint">Les données sont enregistrées dans ce téléphone, sans compte ni serveur. Elles ne se synchronisent pas avec un autre appareil : pour passer sur un autre téléphone ou ton Mac, restaure une sauvegarde.</p></section>
+    </dl><p class="hint">Les données sont enregistrées dans ce téléphone. Avec la sauvegarde cloud, elles sont aussi copiées dans ton espace Firebase (sans les photos). Le fichier de sauvegarde reste le seul moyen de garder les photos.</p></section>
   <section class="card"><div class="card-head"><h2>Catalogue produits</h2><button class="btn sm primary" data-action="product" data-id="">+ Nouveau produit</button></div>
     <p class="hint">La dose sert à la calculatrice et aux corrections suggérées. Le conditionnement et son prix servent aux besoins et à la facturation.</p>
     ${pr.length ? `<div class="prodlist">${pr.map(x => `<button class="prodrow" data-action="product" data-id="${x.id}"><span><b>${esc(x.name)}</b><br><span class="muted sm">${dose(x)}</span></span><span>${x.pack ? esc(x.pack) : '<span class="badge warn">Conditionnement à définir</span>'} · ${x.price != null && x.price !== '' ? eur(x.price) : '<span class="badge warn">Prix à renseigner</span>'}</span></button>`).join('')}</div>` : '<p class="muted">Aucun produit. Ajoute au moins pH moins, pH plus, TAC + et chlore choc pour les corrections automatiques.</p>'}
   </section>`;
 }
 async function saveSettings(patch) { const next = merge(settings(), patch); return run(db.doc('settings/main').set(strip(next)), 'Réglages enregistrés'); }
+function cloudCard() {
+  const c = Cloud.state();
+  let body;
+  if (!c.configured) body = `<p class="hint">Copie automatique de tes fiches, passages, besoins et factures dans ton propre espace Firebase, gratuit. Les photos restent dans ce téléphone et dans tes sauvegardes complètes.</p><div class="row-actions"><button class="btn sm primary" data-action="cloud" data-op="enable">Activer</button><button class="btn sm ghost" data-action="cloud" data-op="setup">Autre projet Firebase</button></div>`;
+  else if (c.phase === 'ready') body = `<dl class="facts"><div><dt>Compte</dt><dd>${esc(c.user.email || '')}</dd></div><div><dt>État</dt><dd>${c.dirty ? `${c.dirty} modification${c.dirty > 1 ? 's' : ''} en attente d’envoi` : 'À jour'}</dd></div><div><dt>Dernier envoi</dt><dd>${c.last ? new Date(c.last).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '–'}</dd></div><div><dt>Projet</dt><dd>${esc(c.project)}</dd></div></dl>${c.error ? `<p class="errors">${esc(c.error)}</p>` : ''}<div class="row-actions"><button class="btn sm" data-action="cloud" data-op="pushall">Tout renvoyer</button><button class="btn sm ghost" data-action="cloud" data-op="pull">Restaurer depuis le cloud</button><button class="btn sm ghost" data-action="cloud" data-op="signout">Se déconnecter</button></div>`;
+  else if (c.phase === 'signedout') body = `<p class="hint">Projet ${esc(c.project)} configuré. Connecte-toi pour activer la copie automatique.</p><div class="row-actions"><button class="btn sm primary" data-action="cloud" data-op="login">Se connecter</button><button class="btn sm ghost danger" data-action="cloud" data-op="forget">Retirer la configuration</button></div>`;
+  else if (c.phase === 'error') body = `<p class="errors">${esc(c.error)}</p><div class="row-actions"><button class="btn sm" data-action="cloud" data-op="retry">Réessayer</button><button class="btn sm ghost" data-action="cloud" data-op="setup">Modifier la configuration</button><button class="btn sm ghost danger" data-action="cloud" data-op="forget">Retirer</button></div>`;
+  else body = `<p class="loading">Connexion au cloud…</p>`;
+  return `<section class="card"><div class="card-head"><h2>Sauvegarde cloud</h2></div>${body}</section>`;
+}
+async function cloudAction(b) {
+  const op = b.dataset.op;
+  if (op === 'setup') return openCloudSetup();
+  if (op === 'login') return openCloudLogin();
+  if (op === 'retry') { Cloud.start(); return; }
+  if (op === 'enable') { Cloud.enable(); setTimeout(openCloudLogin, 300); return; }
+  if (op === 'signout') { await Cloud.signOut(); toast('Déconnecté du cloud'); return; }
+  if (op === 'forget') { if (!armed(b, 'Confirmer')) return; Cloud.forget(); toast('Configuration cloud retirée (rien n’est effacé dans Firebase)'); return; }
+  if (op === 'pushall') { try { const n = await Cloud.pushAll(); toast(`${n} éléments envoyés au cloud`); } catch (e) { toast(Cloud.errFr(e), true); } return; }
+  if (op === 'pull') {
+    if (!armed(b, 'Remplacer les données du téléphone ?')) return;
+    try { const n = await Cloud.pullAll(); toast(`${n} éléments récupérés, rechargement…`); setTimeout(() => location.reload(), 900); } catch (e) { toast(Cloud.errFr(e), true); }
+  }
+}
+function openCloudSetup() {
+  const el = openSheet({
+    title: 'Sauvegarde cloud',
+    html: `<form class="form" id="cform" novalidate>
+      <ol class="steps">
+        <li>Sur <b>console.firebase.google.com</b>, avec ton compte Google : <b>Créer un projet</b> (nom : tournee ; Google Analytics inutile).</li>
+        <li>Menu <b>Firestore Database</b> › <b>Créer une base de données</b> › emplacement <b>europe-west9 (Paris)</b> › mode production. Onglet <b>Règles</b> : remplace tout par les règles ci-dessous, puis <b>Publier</b>.</li>
+        <li>Menu <b>Authentication</b> › <b>Commencer</b> › <b>Adresse e-mail/Mot de passe</b> › Activer.</li>
+        <li>⚙ <b>Paramètres du projet</b> › <b>Vos applications</b> › icône Web <b>&lt;/&gt;</b> › nom « Tournée » (sans Hosting). Copie le bloc <b>firebaseConfig</b>.</li>
+        <li>Colle-le ci-dessous, enregistre, puis crée ton compte.</li>
+      </ol>
+      <div class="f"><span>Règles Firestore</span><pre class="code">${esc(CLOUD_RULES)}</pre><button type="button" class="btn sm" data-v="copy-rules" style="justify-self:start">Copier les règles</button></div>
+      <label class="f" data-req="cfg"><span>Configuration Firebase</span><textarea name="cfg" rows="8" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;…&quot;, … };"></textarea><small>Ces identifiants ne sont pas secrets : ce sont les règles et ton mot de passe qui protègent les données.</small></label>
+    </form>`,
+    foot: `<button class="btn primary" data-v="save">Enregistrer</button>`
+  });
+  const f = $('#cform', el);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    if (b.dataset.v === 'copy-rules') { copy(CLOUD_RULES); return; }
+    if (b.dataset.v !== 'save') return;
+    if (!Cloud.configure(f.elements.cfg.value)) { f.querySelector('[data-req="cfg"]').classList.add('missing'); toast('Bloc firebaseConfig non reconnu : il faut au moins apiKey, projectId et appId.', true); return; }
+    closeSheet(); toast('Configuration enregistrée'); setTimeout(openCloudLogin, 350);
+  });
+}
+function openCloudLogin() {
+  const el = openSheet({
+    title: 'Compte cloud',
+    html: `<form class="form" id="lform" novalidate>
+      <label class="f"><span>E-mail</span><input name="email" type="email" autocomplete="username" inputmode="email"></label>
+      <label class="f"><span>Mot de passe</span><input name="pw" type="password" autocomplete="current-password"><small>6 caractères minimum. Garde-le : il protège tes données.</small></label>
+      <div class="row-actions"><button type="button" class="btn sm ghost" data-v="signup">Créer le compte</button><button type="button" class="btn sm ghost" data-v="reset">Mot de passe oublié</button></div>
+      <div id="lerr" class="errors" hidden></div>
+    </form>`,
+    foot: `<button class="btn primary" data-v="signin">Se connecter</button>`
+  });
+  const f = $('#lform', el), err = m => { const b = $('#lerr', el); b.hidden = !m; b.textContent = m || ''; };
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    const email = f.elements.email.value.trim(), pw = f.elements.pw.value;
+    try {
+      err('');
+      if (b.dataset.v === 'reset') { if (!email) return err('Indique ton e-mail.'); await Cloud.reset(email); toast('E-mail de réinitialisation envoyé'); return; }
+      b.disabled = true;
+      if (b.dataset.v === 'signup') { await Cloud.signUp(email, pw); closeSheet(); const n = await Cloud.pushAll(); toast(`Compte créé · ${n} éléments en cours d’envoi`); }
+      else if (b.dataset.v === 'signin') { await Cloud.signIn(email, pw); closeSheet(); toast('Connecté · copie automatique activée'); }
+    } catch (x) { err(Cloud.errFr(x)); } finally { b.disabled = false; }
+  });
+}
 function openSettings(sec) {
   const st = settings(), th = st.th;
   const val = v => esc(String(v ?? '').replace('.', ','));
@@ -2475,6 +2995,14 @@ function openSettings(sec) {
       <label class="f"><span>Alerte sous</span><input name="${k}.alertMin" inputmode="decimal" value="${val(th[k].alertMin)}"></label><label class="f"><span>Alerte au-dessus</span><input name="${k}.alertMax" inputmode="decimal" value="${val(th[k].alertMax)}"></label>
       ${target ? `<label class="f"><span>Cible des corrections</span><input name="${k}.target" inputmode="decimal" value="${val(th[k].target)}"></label>` : ''}</div></fieldset>`;
     html = row('ph', 'pH', true) + row('cl', 'Chlore libre (ppm)') + row('tac', 'TAC (ppm)', true) + row('cya', 'Stabilisant (ppm)', true) + row('redox', 'Redox (mV)') + row('sel', 'Sel (g/L)', true);
+  } else if (sec === 'report') {
+    title = 'Compte-rendu client';
+    const r = st.report || {};
+    html = `<div class="grid3"><label class="f"><span>Logo, ligne 1</span><input name="r.l1" value="${esc(r.l1 || '')}"></label><label class="f"><span>Logo, ligne 2</span><input name="r.l2" value="${esc(r.l2 || '')}"></label><label class="f"><span>Sous le logo</span><input name="r.l3" value="${esc(r.l3 || '')}"></label></div>
+      <label class="f"><span>Slogan</span><input name="r.slogan" value="${esc(r.slogan || '')}"></label>
+      <label class="f"><span>Site</span><input name="r.site" value="${esc(r.site || '')}"></label>
+      <label class="f"><span>Message envoyé avec l’image</span><textarea name="r.message" rows="3">${esc(r.message || DEFAULTS.report.message)}</textarea><small>{client} = civilité et nom (ex. : Mme Chaix), {date} = « du jour » ou « du 6 décembre ».</small></label>
+      <label class="check switch"><input type="checkbox" name="r.auto" ${r.auto !== false ? 'checked' : ''}> Proposer le compte-rendu après chaque passage validé</label>`;
   } else if (sec === 'equip') {
     title = 'Durées de vie du matériel';
     html = `<p class="hint">Valeurs par défaut, en mois, quand la fiche ne précise pas de durée.</p><div class="grid3">${Object.entries(st.equipLife).map(([k, v]) => `<label class="f"><span>${LIFE_LABEL[k] || k}</span><input name="life.${k}" inputmode="numeric" value="${val(v)}"></label>`).join('')}</div>`;
@@ -2495,12 +3023,47 @@ function openSettings(sec) {
       const t = {};
       ['ph', 'cl', 'tac', 'cya', 'redox', 'sel'].forEach(k => { t[k] = {}; ['min', 'max', 'alertMin', 'alertMax', 'target'].forEach(x => { const elx = f.elements[`${k}.${x}`]; if (elx) { const v = L.num(elx.value); if (v == null) err = 'Tous les seuils doivent être des nombres.'; t[k][x] = v; } }); if (t[k].min > t[k].max) err = `Seuil ${PARAMS[k].label} : le mini dépasse le maxi.`; });
       patch = { th: t };
+    } else if (sec === 'report') {
+      const g = k => f.elements['r.' + k].value.trim();
+      patch = { report: { l1: g('l1'), l2: g('l2'), l3: g('l3'), slogan: g('slogan'), site: g('site'), message: f.elements['r.message'].value.trim() || DEFAULTS.report.message, auto: f.elements['r.auto'].checked } };
     } else if (sec === 'equip') {
       const life = {}; Object.keys(st.equipLife).forEach(k => { life[k] = n('life.' + k); });
       patch = { equipLife: life };
     }
     if (err) { const b = $('#serr', el); b.hidden = false; b.textContent = err; return; }
     const ok = await saveSettings(patch); if (ok) closeSheet();
+  });
+}
+function openInterv(id) {
+  const list = intervs().map(x => ({ ...x, checklist: (x.checklist || []).slice() }));
+  const cur = id ? list.find(x => x.id === id) : null;
+  const m = cur || { id: '', name: '', price: null, duration: 60, checklist: [] };
+  const el = openSheet({
+    title: cur ? cur.name : 'Nouvelle intervention',
+    html: `<form class="form" id="iform" novalidate>
+      <label class="f" data-req="name"><span>Nom</span><input name="name" value="${esc(m.name)}" placeholder="Ex. : Remise en route"></label>
+      <div class="grid2"><label class="f"><span>Durée prévue (min)</span><input name="duration" inputmode="numeric" value="${esc(m.duration || '')}"></label>
+      <label class="f"><span>Prix (${priceLabel()}) <small>(facultatif)</small></span><input name="price" inputmode="decimal" value="${esc(priceIn(m.price))}" placeholder="Saisi au passage"></label></div>
+      <label class="f"><span>Liste à cocher <small>(un point par ligne)</small></span><textarea name="checklist" rows="7" placeholder="Retrait de la bâche&#10;Lavage du filtre&#10;Traitement choc">${esc((m.checklist || []).join('\n'))}</textarea></label>
+      ${cur ? '<button type="button" class="btn ghost danger" data-v="delete" style="justify-self:start">Supprimer ce modèle</button>' : ''}
+      <div id="ierr" class="errors" hidden></div>
+    </form>`,
+    foot: `<button class="btn primary" data-v="save">Enregistrer</button>`
+  });
+  const f = $('#iform', el);
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    if (b.dataset.v === 'delete') {
+      if (!armed(b, 'Confirmer la suppression')) return;
+      const ok = await saveSettings({ interventions: list.filter(x => x.id !== id) }); if (ok) closeSheet(); return;
+    }
+    if (b.dataset.v !== 'save') return;
+    const name = f.elements.name.value.trim();
+    if (!name) { f.querySelector('[data-req="name"]').classList.add('missing'); f.elements.name.focus(); return; }
+    if (list.some(x => x.id !== m.id && normName(x.name) === normName(name))) { const er = $('#ierr', el); er.hidden = false; er.textContent = 'Un modèle porte déjà ce nom.'; return; }
+    const doc = { id: m.id || uid(), name, duration: Math.min(Math.round(L.num(f.elements.duration.value) || 60), 600), price: L.num(f.elements.price.value), checklist: f.elements.checklist.value.split('\n').map(t => t.trim()).filter(Boolean) };
+    const next = cur ? list.map(x => x.id === id ? doc : x) : [...list, doc];
+    const ok = await saveSettings({ interventions: next }); if (ok) closeSheet();
   });
 }
 function openProduct(id) {
@@ -2560,6 +3123,7 @@ const ACTIONS = {
   pool: b => { UI.poolId = b.dataset.id; render(); window.scrollTo(0, 0); },
   'new-pool': () => openPoolForm(null),
   'edit-pool': b => openPoolForm(b.dataset.id),
+  equip: b => openEquip(b.dataset.id, b.dataset.i),
   'back-pools': () => { UI.poolId = null; render(); },
   calc: b => openCalc(b.dataset.id),
   visit: b => openVisit(b.dataset.id),
@@ -2592,6 +3156,8 @@ const ACTIONS = {
   'export-csv': () => exportCsv(),
   'export-ardoise': () => exportArdoise(),
   'edit-settings': b => openSettings(b.dataset.sec),
+  'interv': b => openInterv(b.dataset.id),
+  'cloud': b => cloudAction(b),
   backup: () => openBackup(),
   product: b => openProduct(b.dataset.id || null)
 };
