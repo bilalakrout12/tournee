@@ -542,6 +542,81 @@ pre.code{margin:0;padding:10px 12px;border-radius:10px;background:var(--field);b
 .callout .btn{min-height:34px}
 .toolbar input:not([type=checkbox]):not([type=radio]){flex:1 1 170px;min-width:170px}
 .pthumb[class*=" c"]{background:var(--c-bg);color:var(--c-fg)}
+
+/* ----- Accès (connexion / invitation) ----- */
+#gate{position:fixed;inset:0;z-index:85;background:var(--bg);color:var(--fg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top,0px) + 28px) max(20px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 28px) max(20px,env(safe-area-inset-left,0px))}
+.gate-in{max-width:420px;margin:0 auto;display:grid;gap:22px;min-height:100%;align-content:center}
+.gate-brand{display:flex;align-items:center;gap:14px}
+.gate-brand img{width:60px;height:60px;border-radius:14px;flex:none}
+.gate-brand h1{font-size:1.75rem}
+.gate-brand p{color:var(--muted);font-size:.9375rem}
+.gate-card{display:grid;gap:16px;background:var(--surface);border-radius:16px;padding:18px 16px}
+.gate-card h2{font-size:1.25rem}
+.gate-card>p{color:var(--muted);font-size:.9375rem}
+.gate-card :is(input){background-color:var(--field);box-shadow:inset 0 0 0 1px var(--field-line)}
+.gate-card .btn.ghost{justify-self:center}
+.gate-seg{max-width:none}
+.gate-msg{background:var(--ok-soft);color:var(--ok);border-radius:10px;padding:10px 12px;font-size:.9375rem}
+.gate-wait{display:grid;justify-items:center;gap:12px;padding:30px 0;color:var(--muted)}
+.gate-foot{color:var(--faint);font-size:.8125rem;text-align:center}
+.spin{width:26px;height:26px;border-radius:50%;border:2.5px solid var(--line-2);border-top-color:var(--fg);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation-duration:2.4s}}
+
+/* ----- Tuto ----- */
+#tour{position:fixed;inset:0;z-index:70;background:var(--bg);color:var(--fg)}
+.tour-in{height:100%;max-width:560px;margin:0 auto;display:grid;grid-template-rows:auto 1fr auto;padding:calc(env(safe-area-inset-top,0px) + 10px) max(20px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 14px) max(20px,env(safe-area-inset-left,0px))}
+.tour-top{display:flex;justify-content:space-between;align-items:center;min-height:44px}
+.tour-step{color:var(--muted);font-size:.875rem;font-variant-numeric:tabular-nums}
+.tour-body{overflow-y:auto;display:grid;align-content:center;gap:24px;padding:8px 0;touch-action:pan-y}
+.tour-txt{display:grid;gap:10px}
+.tour-txt h2{font-size:1.6rem}
+.tour-txt p{color:var(--muted);font-size:1rem;line-height:1.45;max-width:46ch}
+.tour-art{min-width:0}
+.tour-nav{display:grid;gap:14px;padding-top:10px}
+.tour-dots{display:flex;justify-content:center;gap:6px}
+.tour-dots i{width:6px;height:6px;border-radius:50%;background:var(--line-2)}
+.tour-dots i.on{background:var(--fg);width:18px;border-radius:3px}
+.tour-btns{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
+.tour-go{display:grid;gap:10px}
+.tour-go .hint{text-align:center}
+.tour-form{gap:14px}
+.tour-form input{background-color:var(--field);box-shadow:inset 0 0 0 1px var(--field-line)}
+.ta-tabs{list-style:none;margin:0;padding:0;display:grid;gap:4px;background:var(--surface);border-radius:16px;padding:8px 14px}
+.ta-tabs li{display:flex;align-items:center;gap:12px;padding:9px 0;font-size:.9375rem}
+.ta-tabs li+li{border-top:.5px solid var(--line)}
+.ta-tabs svg{width:22px;height:22px;flex:none}
+.ta-tabs span{color:var(--muted)}
+.ta-tabs b{color:var(--fg);font-weight:600}
+.ta-agenda{background:var(--surface);border-radius:16px;padding:14px;display:grid;gap:6px}
+.ta-h{font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.ta-stop{display:flex;gap:10px;border-radius:10px;padding:10px 12px;min-height:54px;align-items:stretch}
+.ta-stop span:last-child{display:grid;gap:2px}
+.ta-stop small{font-size:.8125rem;opacity:.8;font-variant-numeric:tabular-nums}
+.ta-grip{width:4px;border-radius:2px;background:currentColor;opacity:.28;flex:none}
+.ta-trip{font-size:.8125rem;color:var(--muted);padding-left:16px;border-left:2px dotted var(--line-2);margin-left:12px}
+.ta-card{background:var(--surface);border-radius:16px;padding:16px;display:grid;gap:12px;min-width:0}
+.ta-name{font-size:1.05rem}
+.ta-card .monthfreq{margin:0}
+.ta-row{display:flex;align-items:baseline;gap:8px}
+.ta-val{margin-left:auto;font-size:1.3rem;font-weight:600;font-variant-numeric:tabular-nums}
+.ta-card .mchip{min-height:54px;cursor:default}
+.ta-line{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:.9375rem}
+.ta-line+.ta-line{border-top:.5px solid var(--line);padding-top:12px}
+.ta-line span{min-width:0}
+.ta-total{font-weight:600}
+.ta-line .num{white-space:nowrap}
+.ta-report{width:min(240px,70vw);aspect-ratio:4/5;margin:0 auto;border-radius:10px;overflow:hidden;display:grid;grid-template-rows:1fr auto;background:#FBF9F4;color:#33414D;box-shadow:0 0 0 1px var(--line),0 10px 30px rgba(10,12,14,.12)}
+.ta-photo{background:#1B4F6B;padding:12px 14px}
+.ta-photo span{color:#FBF9F4;font-size:.625rem;letter-spacing:.22em}
+.ta-rb{padding:12px 14px 14px;display:grid;gap:10px}
+.ta-rb small{font-size:.5625rem;letter-spacing:.16em;color:#1B4F6B}
+.ta-rb small:last-child{letter-spacing:.02em;color:#5A636B;font-size:.6875rem}
+.ta-reads{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;border-top:1px solid #D8C9AB;border-bottom:1px solid #D8C9AB;padding:8px 0}
+.ta-reads span{display:grid;gap:1px;justify-items:start}
+.ta-reads em{font-style:normal;font-size:.5625rem;color:#5A636B}
+.ta-reads b{font-family:"Bodoni Moda","Bodoni 72",Didot,Georgia,serif;font-size:1.05rem;font-weight:500;color:#0F2A3D}
+.ta-reads i{font-style:normal;font-size:.5rem;color:#1E7A45}
 </style>
 </head>
 <body>
@@ -559,6 +634,8 @@ pre.code{margin:0;padding:10px 12px;border-radius:10px;background:var(--field);b
 </div></nav>
 <div id="sheet-root" hidden></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="gate" hidden></div>
+<div id="tour" hidden></div>
 <button id="update" type="button" hidden>Nouvelle version installée · Toucher pour l’ouvrir</button>
 
 <script id="logic">
@@ -794,8 +871,10 @@ const DEFAULTS = {
   },
   equipLife: { sable: 60, verre: 120, cellule: 60, cartouche: 24, sonde: 24 },
   interventions: DEFAULT_INTERVENTIONS,
-  report: { l1: 'AQUA', l2: 'PRESTIGE', l3: 'SAINT-TROPEZ', slogan: 'L’eau, à la perfection.', site: 'aquaprestigesttropez.com', auto: true, message: 'Bonjour {client}, voici le compte rendu de mon passage {date}. Bonne journée, à bientôt.' }
+  ardoise: false,
+  report: { l1: '', l2: '', l3: '', slogan: '', site: '', auto: true, message: 'Bonjour {client}, voici le compte rendu de mon passage {date}. Bonne journée, à bientôt.' }
 };
+const AP_REPORT = { l1: 'AQUA', l2: 'PRESTIGE', l3: 'SAINT-TROPEZ', slogan: 'L’eau, à la perfection.', site: 'aquaprestigesttropez.com' };
 const FILTRATION = { sable: 'Filtre à sable', verre: 'Filtre à verre', cartouche: 'Filtre à cartouche', diatomee: 'Filtre diatomée', poches: 'Bloc filtrant à poches (type Desjoyaux)', autre: 'Autre' };
 const COUVERTURE = { aucune: 'Aucune', volet: 'Volet roulant', barres: 'Bâche à barres', hivernage: 'Bâche d’hivernage', bulles: 'Bâche à bulles', abri: 'Abri', autre: 'Autre' };
 const TRAITEMENT = { electrolyseur: 'Électrolyseur au sel', liquide: 'Chlore liquide (redox)', galets: 'Galets de chlore' };
@@ -991,7 +1070,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.9.3';
+const APP_VERSION = '1.10.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1053,7 +1132,8 @@ const LocalDB = (() => {
     }
   }
   async function restoreDocs(docs) { await write('docs', st => { st.clear(); Object.entries(docs).forEach(([k, v]) => st.put(v, k)); }); }
-  return { init, doc: docRef, collection: c => query(c), putBlob, getBlob, delBlob, blobKeys, dump, restore, restoreDocs, size: () => mem.size, peek: p => mem.get(p), setHook: f => { hook = f; } };
+  const clearBlobs = () => write('blobs', st => st.clear());
+  return { init, doc: docRef, collection: c => query(c), putBlob, getBlob, delBlob, blobKeys, dump, restore, restoreDocs, clearBlobs, size: () => mem.size, peek: p => mem.get(p), setHook: f => { hook = f; } };
 })();
 
 /* ---------- Sauvegarde cloud (Firebase, espace personnel) ----------
@@ -1065,7 +1145,7 @@ const Cloud = (() => {
   const K_CFG = 'tournee-cloud-cfg', K_DIRTY = 'tournee-cloud-dirty';
   const COLS = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced'];
   const st = { phase: 'off', user: null, pending: 0, last: null, error: '' };
-  let fb = null, fs = null, au = null, loadP = null;
+  let fb = null, fs = null, au = null, loadP = null, userHook = null;
   const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
   const BUILTIN = { apiKey: 'AIzaSyDvG1t3IAzbsNyVKGy9-XkX6-LEnmv6eJ8', authDomain: 'tournee-10c61.firebaseapp.com', projectId: 'tournee-10c61', storageBucket: 'tournee-10c61.firebasestorage.app', messagingSenderId: '914485821967', appId: '1:914485821967:web:86607f53a1c8a79ee4197a' };
   const cfg = () => { const c = ls.get(K_CFG, null); return c === 'off' ? null : c && c.apiKey ? c : BUILTIN; };
@@ -1086,7 +1166,7 @@ const Cloud = (() => {
       fs = fb.firestore();
       try { await fs.enablePersistence({ synchronizeTabs: false }); } catch { }
       au = fb.auth();
-      au.onAuthStateChanged(u => { st.user = u ? { uid: u.uid, email: u.email } : null; st.phase = u ? 'ready' : 'signedout'; st.error = ''; changed(); if (u) flush(); });
+      au.onAuthStateChanged(u => { st.user = u ? { uid: u.uid, email: u.email } : null; st.phase = u ? 'checking' : 'signedout'; st.error = ''; changed(); if (userHook) userHook(st.user); else if (u) release(); });
     })();
     try { await loadP; } catch (e) { loadP = null; st.phase = 'error'; st.error = e.message || String(e); changed(); throw e; }
   }
@@ -1113,10 +1193,19 @@ const Cloud = (() => {
     Object.keys(local).forEach(k => dirty.add(k)); saveDirty(); flush();
     return Object.keys(local).length;
   }
-  async function pullAll() {
-    if (st.phase !== 'ready') throw new Error('Connecte-toi d’abord.');
+  async function fetchAll() {
     const docs = {};
     for (const c of COLS) { const snap = await fs.collection(`users/${st.user.uid}/${c}`).get({ source: 'server' }); snap.forEach(d => { docs[`${c}/${d.id}`] = dec(d.data()); }); }
+    return docs;
+  }
+  function release() { if (!st.user) return; st.phase = 'ready'; changed(); flush(); }
+  async function checkMember() { try { await fs.doc(`users/${st.user.uid}/settings/main`).get({ source: 'server' }); return 'yes'; } catch (e) { return e && e.code === 'permission-denied' ? 'no' : 'unknown'; } }
+  async function join(code) { try { await fs.doc(`members/${st.user.uid}`).set({ code, email: st.user.email || '', at: new Date().toISOString() }); return true; } catch (e) { if (e && e.code === 'permission-denied') return false; throw e; } }
+  function clearDirty() { dirty = new Set(); saveDirty(); }
+  const builtin = () => { const c = cfg(); return !!c && c.apiKey === BUILTIN.apiKey; };
+  async function pullAll() {
+    if (st.phase !== 'ready') throw new Error('Connecte-toi d’abord.');
+    const docs = await fetchAll();
     if (!Object.keys(docs).length) throw new Error('Rien dans le cloud pour ce compte.');
     await LocalDB.restoreDocs(docs); dirty = new Set(); saveDirty();
     return Object.keys(docs).length;
@@ -1138,10 +1227,246 @@ const Cloud = (() => {
   }
   function errFr(e) {
     const c = (e && e.code) || '';
-    return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
+    return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/admin-restricted-operation': 'Les inscriptions sont fermées pour le moment.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
   }
-  return { start, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
+  return { start, load, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, fetchAll, release, checkMember, join, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
 })();
+
+/* ---------- Accès : compte obligatoire, code d'invitation (projet Firebase intégré) ----------
+   Le compte est vérifié une fois en ligne sur ce téléphone, puis l'appli s'ouvre aussi hors ligne.
+   Le code n'est jamais dans l'appli : ce sont les règles Firestore qui l'acceptent ou le refusent. */
+const Access = (() => {
+  const K_OK = 'tournee-access', K_OWNER = 'tournee-owner';
+  const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
+  const g = { mode: 'boot', tab: 'login', err: '', msg: '', email: '', code: null, open: false, busy: false };
+  let seq = 0;
+  const root = () => document.getElementById('gate');
+  const hasData = () => Object.keys(LocalDB.dump()).some(k => /^(pools|visits|stops|lines|needs)\//.test(k));
+  const normCode = s => String(s || '').toUpperCase().replace(/\s+/g, '');
+  function open() { g.open = true; const r = root(); r.hidden = true; r.innerHTML = ''; schedule(); }
+  function show(mode, extra = {}) { Object.assign(g, { mode, err: '', msg: '' }, extra); g.open = false; g.busy = false; paint(); }
+  const wait = t => `<div class="gate-wait"><span class="spin" aria-hidden="true"></span><p>${t}</p></div>`;
+  function body() {
+    const err = g.err ? `<p class="errors" role="alert">${esc(g.err)}</p>` : '', msg = g.msg ? `<p class="gate-msg">${esc(g.msg)}</p>` : '';
+    if (g.mode === 'boot') return wait('Vérification de ton compte…');
+    if (g.mode === 'sync') return wait('Récupération de tes données…');
+    if (g.mode === 'offline') return `<div class="gate-card"><h2>Connexion nécessaire</h2><p>La première ouverture sur ce téléphone vérifie ton compte en ligne. Ensuite, Tournée fonctionne sans réseau.</p>${err}<button class="btn primary" data-g="retry">Réessayer</button></div>`;
+    if (g.mode === 'code') return `<form class="gate-card" id="gcode" novalidate><h2>Code d’invitation</h2>${msg}<p>Le compte <b>${esc(g.email)}</b> existe, mais il n’a pas encore accès à Tournée. Entre le code reçu avec ton invitation.</p>
+      <label class="f"><span>Code</span><input name="code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Ex. : ABCD-1234"></label>${err}
+      <button class="btn primary" type="submit" ${g.busy ? 'disabled' : ''}>Valider</button><button class="btn ghost sm" type="button" data-g="signout">Utiliser un autre compte</button></form>`;
+    const up = g.tab === 'signup';
+    return `<div class="seg gate-seg" role="radiogroup" aria-label="Accès"><label><input type="radio" name="gtab" value="login" ${up ? '' : 'checked'}> Se connecter</label><label><input type="radio" name="gtab" value="signup" ${up ? 'checked' : ''}> Créer un compte</label></div>
+      <form class="gate-card" id="gform" novalidate>${msg}
+        <label class="f"><span>E-mail</span><input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" value="${esc(g.email)}"></label>
+        <label class="f"><span>Mot de passe</span><input name="pw" type="password" autocomplete="${up ? 'new-password' : 'current-password'}">${up ? '<small>6 caractères minimum.</small>' : ''}</label>
+        ${up ? `<label class="f"><span>Code d’invitation</span><input name="code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Ex. : ABCD-1234"><small>Pendant la phase de test, Tournée est accessible sur invitation. Demande le code à la personne qui t’a invité.</small></label>` : ''}
+        ${err}<button class="btn primary" type="submit" ${g.busy ? 'disabled' : ''}>${g.busy ? 'Un instant…' : up ? 'Créer mon compte' : 'Se connecter'}</button>
+        ${up ? '' : '<button class="btn ghost sm" type="button" data-g="reset">Mot de passe oublié</button>'}
+      </form>`;
+  }
+  function paint() {
+    const r = root(); r.hidden = false;
+    r.innerHTML = `<div class="gate-in"><div class="gate-brand"><img src="icon-192.png" alt="" width="60" height="60"><div><h1>Tournée</h1><p>Le carnet de tournée des piscinistes</p></div></div>${body()}<p class="gate-foot">Tes données restent dans ton téléphone, avec une copie dans ton espace cloud.</p></div>`;
+  }
+  async function reconcile(u) {
+    const owner = ls.get(K_OWNER);
+    if (owner === u.uid) return 'same';
+    if (!owner && hasData()) { ls.set(K_OWNER, u.uid); return 'adopt'; }
+    show('sync');
+    const docs = await Cloud.fetchAll();
+    if (Object.keys(docs).length) {
+      await LocalDB.restoreDocs(docs); if (owner) await LocalDB.clearBlobs();
+      Cloud.clearDirty(); ls.set(K_OWNER, u.uid); location.reload(); return 'reload';
+    }
+    if (owner) {
+      const seed = seedDocs(); await LocalDB.restoreDocs(seed); await LocalDB.clearBlobs();
+      Cloud.clearDirty(); Cloud.markAll(Object.keys(seed)); ls.set(K_OWNER, u.uid); location.reload(); return 'reload';
+    }
+    Cloud.markAll(Object.keys(LocalDB.dump())); ls.set(K_OWNER, u.uid); return 'fresh';
+  }
+  async function onUser(u) {
+    const my = ++seq, ok = ls.get(K_OK);
+    if (!u) { ls.set(K_OK, null); show('auth'); return; }
+    let member = Cloud.builtin() ? null : 'yes';
+    const known = (ok && ok.uid === u.uid) || (!ls.get(K_OWNER) && hasData());
+    if (!member) member = known && navigator.onLine === false ? 'yes' : await Cloud.checkMember();
+    if (my !== seq) return;
+    if (member === 'unknown') { if (known) member = 'yes'; else { show('offline', { err: 'Firebase injoignable pour le moment.' }); return; } }
+    if (member === 'no') {
+      if (!g.code) { ls.set(K_OK, null); show('code', { email: u.email || '', msg: ok && ok.uid === u.uid ? 'Ton accès à Tournée a été retiré ou ton code n’est plus valable.' : '' }); return; }
+      const code = g.code; g.code = null;
+      let joined = false;
+      try { joined = await Cloud.join(code); } catch (e) { show('code', { email: u.email || '', err: Cloud.errFr(e) }); return; }
+      if (my !== seq) return;
+      if (!joined) { show('code', { email: u.email || '', err: 'Code d’invitation incorrect.' }); return; }
+    }
+    ls.set(K_OK, { uid: u.uid, email: u.email || '' });
+    let r;
+    try { r = await reconcile(u); } catch (e) { show('offline', { err: Cloud.errFr(e) }); return; }
+    if (r === 'reload' || my !== seq) return;
+    Cloud.release(); if (!g.open) open();
+  }
+  async function start() {
+    if (!Cloud.state().configured) { open(); return; }
+    Cloud.onUser(onUser);
+    const ok = ls.get(K_OK), legacy = !ls.get(K_OWNER) && hasData();
+    if (ok || legacy) open(); else show('boot');
+    try { await Cloud.load(); } catch (e) { if (!ok && !legacy) show('offline', { err: Cloud.errFr(e) }); }
+  }
+  document.addEventListener('change', e => { if (e.target.name === 'gtab') { const f = $('#gform'); g.email = f ? f.elements.email.value.trim() : g.email; g.tab = e.target.value; g.err = ''; g.msg = ''; paint(); const i = root().querySelector('input[name=email]'); if (i && !i.value) i.focus(); } });
+  document.addEventListener('submit', async e => {
+    const f = e.target; if (f.id !== 'gform' && f.id !== 'gcode') return;
+    e.preventDefault(); if (g.busy) return;
+    if (f.id === 'gcode') {
+      const code = normCode(f.elements.code.value); if (!code) { show('code', { email: g.email, err: 'Entre ton code d’invitation.' }); return; }
+      g.code = code; g.busy = true; paint(); onUser(Cloud.user()); return;
+    }
+    const email = f.elements.email.value.trim(), pw = f.elements.pw.value, up = g.tab === 'signup';
+    g.email = email;
+    const code = up ? normCode(f.elements.code.value) : '';
+    const fail = m => { g.busy = false; g.err = m; paint(); };
+    if (!email) return fail('Indique ton e-mail.');
+    if (!pw) return fail('Indique ton mot de passe.');
+    if (up && !code) return fail('Entre ton code d’invitation.');
+    g.busy = true; g.err = ''; paint();
+    try {
+      if (up) { g.code = code; await Cloud.signUp(email, pw); }
+      else await Cloud.signIn(email, pw);
+    } catch (x) { g.code = null; fail(Cloud.errFr(x)); }
+  });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('#gate [data-g]'); if (!b) return;
+    const a = b.dataset.g;
+    if (a === 'retry') { show('boot'); try { await Cloud.load(); const u = Cloud.user(); if (Cloud.state().phase !== 'signedout') onUser(u); } catch (x) { show('offline', { err: Cloud.errFr(x) }); } }
+    else if (a === 'signout') { g.code = null; await Cloud.signOut(); }
+    else if (a === 'reset') {
+      const f = $('#gform'), email = f ? f.elements.email.value.trim() : '';
+      if (!email) { g.err = 'Indique ton e-mail, puis touche « Mot de passe oublié ».'; paint(); return; }
+      try { await Cloud.reset(email); g.email = email; g.err = ''; g.msg = 'E-mail de réinitialisation envoyé. Suis le lien reçu, puis reviens te connecter.'; paint(); } catch (x) { g.err = Cloud.errFr(x); paint(); }
+    }
+  });
+  return { start, isOpen: () => g.open, signedOut: () => { ls.set(K_OK, null); } };
+})();
+function seedDocs() { const o = {}; Object.entries(DEFAULT_PRODUCTS).forEach(([id, d]) => { o['products/' + id] = strip(d); }); o['settings/main'] = strip({ ...DEFAULTS, migr13: true, migr110: true }); return o; }
+
+/* ---------- Tuto de prise en main ---------- */
+const Tour = (() => {
+  let i = 0, replay = false, shown = false;
+  const root = () => document.getElementById('tour');
+  const tabIcon = t => (document.querySelector(`.tabs button[data-tab="${t}"] svg`) || { outerHTML: '' }).outerHTML;
+  const stop = (cls, name, sub) => `<div class="ta-stop" style="background:var(--${cls}b);color:var(--${cls}f)"><span class="ta-grip" aria-hidden="true"></span><span><b>${name}</b><small>${sub}</small></span></div>`;
+  const chips = (scale, on) => `<div class="mchips" style="--n:${scale.length}">${scale.map(([v, c]) => `<span class="mchip${v === on ? ' on' : ''}"><i style="background:${c}"></i><span>${String(v).replace('.', ',')}</span></span>`).join('')}</div>`;
+  const SLIDES = [
+    { t: 'Bienvenue dans Tournée', p: 'Ton planning, tes fiches piscines, tes passages et ta facturation au même endroit. Tout est enregistré dans ton téléphone et marche sans réseau ; une copie part dans ton espace cloud dès que le réseau revient.',
+      art: () => `<ul class="ta-tabs">${[['planning', 'Agenda', 'la journée heure par heure'], ['piscines', 'Piscines', 'une fiche par bassin'], ['besoins', 'Besoins', 'ce qu’il faut acheter ou apporter'], ['facturation', 'Facturation', 'les lignes du mois, client par client'], ['reglages', 'Réglages', 'produits, seuils, tournée, sauvegarde']].map(([k, l, d]) => `<li>${tabIcon(k)}<span><b>${l}</b> · ${d}</span></li>`).join('')}</ul>` },
+    { t: 'L’agenda de la journée', p: 'Chaque passage est un bloc à son heure, avec le trajet estimé entre deux clients. Fais glisser un bloc par sa poignée pour changer l’ordre. « Remplir la semaine » place tes clients selon leur fréquence du mois, et chaque commune garde sa couleur.',
+      art: () => `<div class="ta-agenda"><span class="ta-h">8:00</span>${stop('c0', 'M. Martin', 'Grimaud · 8:20 – 9:00')}<p class="ta-trip">12 min · 7 km</p>${stop('c2', 'Villa Les Pins', 'Gassin · 9:12 – 10:02')}<p class="ta-trip">18 min · 11 km</p>${stop('c1', 'Mme Rossi', 'Cogolin · 10:20 – 10:55')}</div>` },
+    { t: 'Une fiche par piscine', p: 'Client, adresse et GPS, volume, filtration, traitement, accès, fréquence de passage mois par mois et matériel. C’est la fiche qui alimente le planning, le calcul des doses et la facture.',
+      art: () => `<div class="ta-card"><b class="ta-name">Villa Les Pins</b><dl class="facts"><div><dt>Volume</dt><dd>72 m³</dd></div><div><dt>Filtration</dt><dd>Filtre à verre</dd></div><div><dt>Traitement</dt><dd>Électrolyseur au sel</dd></div></dl><div class="monthfreq">${MONTHS_S.map((m, k) => `<div><span>${m}</span><b>${['1/2 sem.', '1/2 sem.', '1/2 sem.', '1/sem.', '1/sem.', '2/sem.', '2/sem.', '2/sem.', '1/sem.', '1/sem.', '1/2 sem.', '1/2 sem.'][k]}</b></div>`).join('')}</div></div>` },
+    { t: 'Le passage en une minute', p: 'Touche la teinte la plus proche de ta bandelette ou de ton comparateur : chlore, pH, TAC, stabilisant. Tournée signale ce qui sort de tes seuils, calcule la dose de chaque produit selon le volume du bassin et garde l’historique. La photo du bassin est horodatée.',
+      art: () => `<div class="ta-card"><div class="ta-row"><b>pH</b><small class="muted">rouge de phénol</small><span class="ta-val">7,6</span></div>${chips(PH_SCALE, 7.6)}<div class="alert warn">pH au-dessus de ta cible : correction suggérée en pH moins, dose calculée pour les 72 m³.</div></div>` },
+    { t: 'Le compte-rendu client', p: 'À la validation, Tournée prépare une image prête à envoyer par SMS ou WhatsApp : relevés, produits ajoutés, prochain passage. Le message qui l’accompagne se remplit avec le nom du client.',
+      art: () => `<div class="ta-report"><div class="ta-photo"><span>VOTRE ENTREPRISE</span></div><div class="ta-rb"><small>COMPTE-RENDU D’ENTRETIEN · 7 DÉCEMBRE</small><div class="ta-reads">${[['Chlore', '1,5'], ['pH', '7,2'], ['TAC', '110'], ['Stab.', '30']].map(([l, v]) => `<span><em>${l}</em><b>${v}</b><i>idéal</i></span>`).join('')}</div><small>Prochain passage · lundi 14 décembre</small></div></div>` },
+    { t: 'Besoins et matériel', p: 'Ce qu’il reste à acheter ou à apporter s’accumule dans Besoins, client par client, et s’affiche sur le bon passage. Le matériel de chaque bassin est suivi : date de pose, même approximative, et état que tu constates.',
+      art: () => `<div class="ta-card"><div class="ta-line"><span><b>pH moins</b> · 2 × seau 5 kg</span><span class="badge warn">À acheter</span></div><div class="ta-line"><span><b>Sable du filtre</b> · posé vers 2019</span><span class="badge bad">À remplacer</span></div><div class="ta-line"><span><b>Pompe</b> · noté usé</span><span class="badge warn">Usé · nov.</span></div></div>` },
+    { t: 'La facturation du mois', p: 'Chaque passage validé et chaque produit facturé crée une ligne. En fin de mois, tu retrouves tout par client, prêt à facturer ou à exporter en CSV.',
+      art: () => `<div class="ta-card"><div class="ta-line"><span><b>M. Martin</b> · 4 passages</span><b class="num">180,00 €</b></div><div class="ta-line"><span><b>Villa Les Pins</b> · 4 passages, 1 produit</span><b class="num">296,50 €</b></div><div class="ta-line ta-total"><span>Total du mois</span><b class="num">476,50 €</b></div></div>` }
+  ];
+  const N = SLIDES.length + 1;
+  function finalSlide() {
+    const st = settings(), r = st.report || {}, own = Object.values(S.pools).some(p => !p.demo);
+    if (replay) return `<div class="tour-txt"><h2>C’est tout</h2><p>Tu peux revoir ce tuto quand tu veux depuis Réglages › Prise en main.</p></div><div class="tour-go"><button class="btn primary" data-t="done">Terminer</button></div>`;
+    return `<div class="tour-txt"><h2>Pour finir</h2><p>Le nom de ton entreprise s’affiche en haut de tes comptes-rendus clients. Tu peux le changer plus tard dans Réglages.</p></div>
+      <form class="form tour-form" id="tform" novalidate>
+        <label class="f"><span>Nom de ton entreprise <small class="muted">(facultatif)</small></span><input name="biz" autocomplete="organization" placeholder="Ex. : Piscines Durand" value="${esc([r.l1, r.l2].filter(Boolean).join(' '))}"></label>
+        <label class="f"><span>Ville ou secteur <small class="muted">(facultatif)</small></span><input name="zone" placeholder="Ex. : Golfe de Saint-Tropez" value="${esc(r.l3 || '')}"></label>
+      </form>
+      <div class="tour-go">${own ? '<button class="btn primary" data-t="empty">Terminer</button>' : `<button class="btn primary" data-t="demo">Essayer avec une tournée d’exemple</button><button class="btn" data-t="empty">Commencer avec mes clients</button><p class="hint">La tournée d’exemple ajoute 5 piscines fictives et leur semaine. Elle s’efface d’un geste dans Réglages › Prise en main.</p>`}</div>`;
+  }
+  function paint() {
+    const r = root(), last = i === N - 1, s = SLIDES[i];
+    r.hidden = false;
+    r.innerHTML = `<section class="tour-in" role="dialog" aria-modal="true" aria-label="Prise en main de Tournée">
+      <header class="tour-top"><span class="tour-step">${i + 1} / ${N}</span>${last ? '' : '<button class="btn ghost sm" data-t="skip">Passer</button>'}</header>
+      <div class="tour-body">${last ? finalSlide() : `<div class="tour-art">${s.art()}</div><div class="tour-txt"><h2>${s.t}</h2><p>${s.p}</p></div>`}</div>
+      <footer class="tour-nav"><div class="tour-dots" aria-hidden="true">${Array.from({ length: N }, (_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+        ${last ? (i > 0 ? '<button class="btn ghost" data-t="prev">Retour</button>' : '') : `<div class="tour-btns">${i > 0 ? '<button class="btn ghost" data-t="prev">Retour</button>' : ''}<button class="btn primary" data-t="next">Suivant</button></div>`}</footer>
+    </section>`;
+  }
+  function open(o = {}) { replay = !!o.replay; shown = true; i = 0; paint(); }
+  function close() { const r = root(); r.hidden = true; r.innerHTML = ''; }
+  function brand(biz, zone) {
+    const up = biz.toUpperCase(); let l1 = up, l2 = '';
+    if (up.length > 16 && up.includes(' ')) { const mid = up.length / 2; let best = -1; [...up].forEach((c, k) => { if (c === ' ' && (best < 0 || Math.abs(k - mid) < Math.abs(best - mid))) best = k; }); l1 = up.slice(0, best); l2 = up.slice(best + 1); }
+    return { l1, l2, l3: zone.toUpperCase() };
+  }
+  async function finish(choice) {
+    const f = $('#tform'), biz = f ? f.elements.biz.value.trim() : '', zone = f ? f.elements.zone.value.trim() : '';
+    const patch = { onboarded: true };
+    if (f) patch.report = brand(biz, zone);
+    close();
+    try { await db.doc('settings/main').set(strip(merge(settings(), patch))); } catch { }
+    if (choice === 'demo') await Demo.load();
+    setTab('planning');
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('#tour [data-t]'); if (!b) return;
+    const a = b.dataset.t;
+    if (a === 'next') { i = Math.min(N - 1, i + 1); paint(); }
+    else if (a === 'prev') { i = Math.max(0, i - 1); paint(); }
+    else if (a === 'skip') { i = N - 1; paint(); }
+    else if (a === 'done') { close(); }
+    else finish(a);
+  });
+  let sx = null;
+  document.addEventListener('pointerdown', e => { if (e.target.closest('#tour .tour-body') && !e.target.closest('input,button')) sx = e.clientX; });
+  document.addEventListener('pointerup', e => { if (sx == null) return; const dx = e.clientX - sx; sx = null; if (Math.abs(dx) < 60) return; if (dx < 0 && i < N - 1) { i++; paint(); } else if (dx > 0 && i > 0) { i--; paint(); } });
+  return { open, maybe() { if (!shown && Access.isOpen() && S.ready && !settings().onboarded && root().hidden) open(); } };
+})();
+
+/* ---------- Tournée d'exemple (fiches fictives, effaçables) ---------- */
+const Demo = (() => {
+  const P = [
+    { name: 'M. Martin', address: '12 chemin des Oliviers, 83310 Grimaud', gps: { lat: 43.2756, lng: 6.5148 }, volume: 48, dims: { L: 10, l: 4, p: 1.2 }, filtration: 'sable', coverage: 'volet', treatment: 'electrolyseur', price: 45, duration: 40, eq: [{ type: 'sable', installed: '2019' }, { type: 'cellule', model: 'Zodiac Ei2', installed: 'm-20' }], phs: [7.3, 7.4, 7.5, 7.7], cls: [1.6, 1.4, 1.2, 1.1] },
+    { name: 'Villa Les Pins', address: 'Route du Bourrian, 83580 Gassin', gps: { lat: 43.2302, lng: 6.5859 }, volume: 72, dims: { L: 12, l: 5, p: 1.2 }, filtration: 'verre', coverage: 'barres', treatment: 'electrolyseur', price: 65, duration: 50, eq: [{ type: 'pompe', model: 'Hayward 1 CV', installed: '', use: true }, { type: 'verre', installed: '2022' }], phs: [7.2, 7.3, 7.2, 7.4], cls: [1.8, 2, 1.7, 1.9], note: 'Contrôler la pression du filtre' },
+    { name: 'Mme Rossi', address: '5 impasse des Mûriers, 83310 Cogolin', gps: { lat: 43.2551, lng: 6.5262 }, volume: 36, dims: { L: 8, l: 4, p: 1.1 }, filtration: 'cartouche', coverage: 'aucune', treatment: 'galets', price: 40, duration: 35, eq: [{ type: 'cartouche', installed: 'm-26' }], phs: [7.4, 7.2, 7.3, 7.3], cls: [2.2, 2.5, 1.9, 2.1] },
+    { name: 'M. et Mme Bernard', address: '18 boulevard des Mimosas, 83120 Sainte-Maxime', gps: { lat: 43.3135, lng: 6.6302 }, volume: 55, dims: { L: 11, l: 5, p: 1 }, filtration: 'sable', coverage: 'volet', treatment: 'electrolyseur', price: 50, duration: 45, eq: [], phs: [7.1, 7.2, 7.2, 7.1], cls: [1.5, 1.7, 1.6, 1.8] },
+    { name: 'Résidence Le Mas', address: 'Chemin du Vallon, 83420 La Croix-Valmer', gps: { lat: 43.2047, lng: 6.5714 }, volume: 90, dims: { L: 15, l: 6, p: 1 }, filtration: 'sable', coverage: 'aucune', treatment: 'liquide', price: 85, duration: 60, eq: [], phs: [7.2, 7.4, 7.3, 7.2], cls: [1.4, 1.2, 1.5, 1.3] }
+  ];
+  const count = () => Object.values(S.pools).filter(p => p.demo).length;
+  async function load() {
+    if (count()) { toast('La tournée d’exemple est déjà chargée.'); return; }
+    const t0 = today(), now = Date.now(), ops = [], st = settings();
+    const work = (st.workDays || [1, 2, 3, 4, 5, 6]).map(Number);
+    const nowYm = L.ym(t0), monthAgo = n => L.addMonths(nowYm, -n);
+    const days = []; for (let k = 0; days.length < 2 && k < 14; k++) { const d = L.addDays(t0, k); if (work.includes(L.dow(d))) days.push(d); }
+    const ids = P.map(() => uid());
+    const pm = Object.values(S.products).find(x => x.kind === 'ph_minus');
+    P.forEach((d, n) => {
+      const id = ids[n];
+      const equipment = d.eq.map(e => ({ type: e.type, model: e.model || '', installed: /^m-\d+$/.test(e.installed) ? monthAgo(+e.installed.slice(2)) : e.installed, life: null, ...(e.use ? { checks: [{ d: L.addDays(t0, -35), s: 'use' }] } : {}) }));
+      ops.push(put('pools', id, { demo: true, active: true, name: d.name, phone: '', email: '', address: d.address, gps: d.gps, dims: d.dims, volume: d.volume, filtration: d.filtration, coverage: d.coverage, treatment: d.treatment, elecUnit: '%', elecWinter: false, freqByMonth: Array(12).fill(1), monthWeek: 1, parity: 0, prefDays: [], duration: d.duration, price: d.price, access: { gate: '', local: '', keys: '', animals: '', contact: '' }, equipment, photoId: null, notes: 'Fiche d’exemple : supprime-la quand tu veux (Réglages › Prise en main).', createdAt: now + n, ...(d.note ? { pendingNote: { text: d.note, date: L.addDays(t0, -7), from: null } } : {}) }));
+      d.phs.forEach((ph, k) => {
+        const date = L.addDays(t0, -7 * (4 - k)), vid = uid(), sid = uid();
+        const treat = d.treatment === 'electrolyseur' ? { kind: 'electrolyseur', value: 60 + 5 * k, unit: '%' } : d.treatment === 'liquide' ? { kind: 'liquide', value: 690 + 10 * k, unit: 'mV' } : { kind: 'galets', value: 2, unit: 'galets' };
+        ops.push(put('visits', vid, { demo: true, poolId: id, stopId: sid, date, at: `${date}T${L.pad(9 + n)}:${L.pad(10 + 7 * k)}:00`, type: 'entretien', label: 'Entretien', cl: d.cls[k], ph, tac: 100 + 5 * k, cya: 30, sel: d.treatment === 'electrolyseur' ? 4 : null, redox: d.treatment === 'liquide' ? treat.value : null, treat, photoId: null, remarks: '', nextNote: '', price: d.price, checklist: null, products: [], doses: [], createdAt: now + n * 10 + k }));
+        ops.push(put('stops', sid, { demo: true, poolId: id, date, type: 'entretien', priority: false, status: 'fait', visitId: vid, order: n, createdAt: now + n }));
+        if (L.ym(date) === nowYm) ops.push(put('lines', vid + '-0', { demo: true, poolId: id, month: nowYm, date, source: 'visite', refId: vid, kind: 'passage', label: 'Entretien', qty: 1, unit: '', unitPrice: d.price }));
+      });
+      const day = days[n < 3 ? 0 : 1] || days[0];
+      if (day) ops.push(put('stops', uid(), { demo: true, poolId: id, date: day, type: 'entretien', priority: false, status: 'prevu', order: n < 3 ? n : n - 3, createdAt: now + 100 + n }));
+    });
+    if (pm) ops.push(put('needs', uid(), { demo: true, poolId: ids[0], productId: pm.id, name: pm.name, qty: 1, unit: pm.pack || 'Seau 5 kg', note: 'pH en hausse sur les derniers passages', status: 'open', createdAt: now }));
+    await run(ops, 'Tournée d’exemple chargée : 5 piscines et leur semaine');
+  }
+  async function clear() {
+    const ops = [];
+    ['pools', 'stops', 'visits', 'lines', 'needs'].forEach(c => Object.entries(S[c] || {}).forEach(([id, d]) => { if (d && d.demo) ops.push(del(c, id)); }));
+    await run(ops, 'Tournée d’exemple effacée');
+  }
+  return { load, clear, count };
+})();
+
 const CLOUD_RULES = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -1240,7 +1565,7 @@ function openBackup() {
   const el = openSheet({
     title: 'Sauvegarde',
     html: `<div class="form">
-      <div class="callout info"><b>Tes données ne sont que sur ce téléphone.</b><p>Si l’appli est supprimée ou si iOS efface ses données, seule une sauvegarde te permet de tout récupérer. Range le fichier dans Fichiers, sur iCloud Drive.</p></div>
+      ${Cloud.user() ? '<div class="callout info"><b>Tes fiches et passages sont copiés dans ton espace cloud.</b><p>Les photos, elles, ne sont que sur ce téléphone : seule une sauvegarde complète les garde. Range le fichier dans Fichiers, sur iCloud Drive.</p></div>' : '<div class="callout info"><b>Tes données ne sont que sur ce téléphone.</b><p>Si l’appli est supprimée ou si iOS efface ses données, seule une sauvegarde te permet de tout récupérer. Range le fichier dans Fichiers, sur iCloud Drive.</p></div>'}
       <fieldset><legend>Créer une sauvegarde</legend>
         <p class="muted">Dernière sauvegarde : ${backupAge()}</p>
         <label class="check"><input type="checkbox" id="bk-photos" checked> Inclure les photos (fichier plus lourd)</label>
@@ -1314,17 +1639,26 @@ async function migrate13() {
   await Promise.all(needs.docs.filter(d => d.data().status === 'bought' && !d.data().deliveredAt).map(d => db.collection('needs').doc(d.id).update({ deliveredAt: d.data().boughtAt || today() })));
   await db.doc('settings/main').set({ ...cur, migr13: true });
 }
+async function migrate110() {
+  const sd = await db.doc('settings/main').get();
+  const cur = sd.exists ? sd.data() : null;
+  if (!cur || cur.migr110) return;
+  const next = { ...cur, migr110: true };
+  if (Object.keys(LocalDB.dump()).some(k => k.startsWith('pools/'))) Object.assign(next, { onboarded: true, ardoise: true, report: { ...AP_REPORT, ...(cur.report || {}) } });
+  await db.doc('settings/main').set(next);
+}
 async function boot() {
   syncThemeColor();
   applyHash();
   render();
   try { await LocalDB.init(); } catch { S.error = 'nodb'; render(); return; }
   db = LocalDB; assets = assetsLocal; downloads = downloadsLocal;
-  LocalDB.setHook(p => Cloud.onWrite(p)); Cloud.start();
+  LocalDB.setHook(p => Cloud.onWrite(p)); Access.start();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(p => { S.persisted = p; }); } catch { }
   try { if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(est => { S.usage = est.usage; schedule(); }); } catch { }
   try { await seedIfEmpty(); } catch { }
   try { await migrate13(); } catch { }
+  try { await migrate110(); } catch { }
   const keys = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced'];
   const seen = new Set(), confirmed = new Set();
   const timer = setTimeout(() => { if (!S.synced) { S.slow = true; schedule(); } }, 10000);
@@ -1373,6 +1707,7 @@ function render() {
   view.innerHTML = banner + fn();
   if (UI.tab === 'planning') $('#tabname').textContent = monthTitle(UI.day);
   hydrate(view);
+  Tour.maybe();
 }
 $('#view').addEventListener('focusout', () => { if (dirty) setTimeout(schedule, 0); });
 $('#view').addEventListener('change', e => { if (e.target.name === 'theme-pick') applyTheme(e.target.value); });
@@ -1429,7 +1764,7 @@ function viewPlanning() {
     h += `<div class="empty-state"><h2>Ton planning est vide</h2><p>Si tu as un fichier de sauvegarde, restaure-le pour retrouver tes fiches. Sinon, crée tes fiches piscines avec leur fréquence et leurs jours préférés : « Remplir la semaine » placera chaque client, et tu ajusteras en glissant les cartes.</p><div class="row-actions"><button class="btn primary" data-action="backup">Restaurer une sauvegarde</button><button class="btn" data-action="new-pool">Créer une fiche piscine</button><button class="btn ghost" data-action="add-stop" data-date="${UI.day}">Intervention sans fiche</button></div></div>`;
     return h;
   }
-  { const d = daysSince(st.lastBackup); if (d == null || d > 14) h += `<div class="callout"><b>Dernière sauvegarde : ${backupAge()}</b><p>Tes données ne sont que sur ce téléphone. Fais une sauvegarde au moins toutes les deux semaines.</p><button class="btn sm" data-action="backup" style="justify-self:start">Sauvegarder maintenant</button></div>`; }
+  { const d = daysSince(st.lastBackup), cl = Cloud.user(), own = Object.values(S.pools).some(p => !p.demo); if (own && (d == null || d > (cl ? 30 : 14))) h += `<div class="callout"><b>Dernière sauvegarde : ${backupAge()}</b><p>${cl ? 'Tes fiches et passages sont copiés dans le cloud, mais les photos ne sont que sur ce téléphone. Fais une sauvegarde complète une fois par mois.' : 'Tes données ne sont que sur ce téléphone. Fais une sauvegarde au moins toutes les deux semaines.'}</p><button class="btn sm" data-action="backup" style="justify-self:start">Sauvegarder maintenant</button></div>`; }
   if (!st.startGps) h += `<div class="callout info">Renseigne ton point de départ (coordonnées GPS) dans Réglages pour obtenir les temps de trajet et l’heure d’arrivée à chaque piscine.</div>`;
   if (WIDE.matches) {
     const shown = days.filter(d => (st.workDays || []).map(Number).includes(L.dow(d)) || dayStops(d).length);
@@ -2347,7 +2682,7 @@ function poolCard(p) {
       <span class="muted">${esc([town(p.address), p.volume ? nf(p.volume, 0) + ' m³' : '', trtShort(p), freqLabel(f)].filter(Boolean).join(' · '))}</span>
       <span class="muted sm">${last ? `Dernier passage : ${shortDate(last.date)}` : 'Aucun passage enregistré'}</span>
       ${last ? valueChips(last) : ''}
-      <span class="badges">${p.incomplete || !p.volume ? '<span class="badge bad">Fiche à compléter</span>' : ''}${p.pendingNote && p.pendingNote.text ? '<span class="badge warn">Rappel en cours</span>' : ''}${eqWarn ? '<span class="badge warn">Matériel à prévoir</span>' : ''}${!p.gps ? '<span class="badge">Sans GPS</span>' : ''}</span>
+      <span class="badges">${p.demo ? '<span class="badge">Exemple</span>' : ''}${p.incomplete || !p.volume ? '<span class="badge bad">Fiche à compléter</span>' : ''}${p.pendingNote && p.pendingNote.text ? '<span class="badge warn">Rappel en cours</span>' : ''}${eqWarn ? '<span class="badge warn">Matériel à prévoir</span>' : ''}${!p.gps ? '<span class="badge">Sans GPS</span>' : ''}</span>
     </span></button>`;
 }
 function poolListHtml() {
@@ -2760,7 +3095,7 @@ function viewBilling() {
   const by = {}; lines.forEach(l => { const k = lineKey(l); (by[k] = by[k] || []).push(l); });
   const ids = Object.keys(by).sort((a, b) => billName(a, by[a]).localeCompare(billName(b, by[b]), 'fr'));
   let h = `<div class="weekbar"><div class="monthnav"><button class="icon-btn" data-action="bill-month" data-delta="-1" aria-label="Mois précédent">${ICON.left}</button><strong>${monthLabel(m)}</strong><button class="icon-btn" data-action="bill-month" data-delta="1" aria-label="Mois suivant">${ICON.right}</button></div>
-    <div class="weekactions"><button class="btn sm ghost" data-action="add-line">+ Ligne manuelle</button><button class="btn sm ghost" data-action="export-csv" ${lines.length ? '' : 'disabled'}>Exporter en CSV</button><button class="btn sm primary" data-action="export-ardoise" ${lines.length ? '' : 'disabled'}>Exporter le mois pour Ardoise</button></div></div>`;
+    <div class="weekactions"><button class="btn sm ghost" data-action="add-line">+ Ligne manuelle</button><button class="btn sm ghost" data-action="export-csv" ${lines.length ? '' : 'disabled'}>Exporter en CSV</button>${settings().ardoise ? `<button class="btn sm primary" data-action="export-ardoise" ${lines.length ? '' : 'disabled'}>Exporter le mois pour Ardoise</button>` : ''}</div></div>`;
   h += `<div class="tiles">
     <div class="tile"><span>Total du mois</span><b>${eur(total)}</b></div>
     <div class="tile"><span>Passages</span><b>${nPass}${nPonct ? ` <small class="muted">+ ${nPonct} ponct.</small>` : ''}</b></div>
@@ -2869,6 +3204,10 @@ function viewSettings() {
     <div class="seg seg3" role="radiogroup" aria-label="Apparence">${[['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<label><input type="radio" name="theme-pick" value="${v}" ${themeNow === v ? 'checked' : ''}> ${l}</label>`).join('')}</div>
     <p class="hint">Automatique suit l’iPhone : clair le jour, sombre le soir si l’apparence automatique est activée dans Réglages › Luminosité et affichage. La barre d’état (heure, batterie) suit toujours l’iPhone : en Clair ou Sombre forcé, elle peut ne pas être assortie.</p>
   </section>
+  <section class="card"><h2>Prise en main</h2>
+    <p class="hint">Le tuto présente chaque onglet en quelques écrans. La tournée d’exemple ajoute 5 piscines fictives avec leur historique et leur semaine, pour essayer sans toucher à tes clients.</p>
+    <div class="row-actions"><button class="btn sm" data-action="tour">Revoir le tuto</button>${Demo.count() ? `<button class="btn sm ghost danger" data-action="demo-clear">Effacer la tournée d’exemple (${Demo.count()} fiches)</button>` : '<button class="btn sm ghost" data-action="demo-load">Charger la tournée d’exemple</button>'}</div>
+  </section>
   <div class="fiche-grid">
     <section class="card"><div class="card-head"><h2>Tournée</h2><button class="btn sm ghost" data-action="edit-settings" data-sec="tour">Modifier</button></div><dl class="facts">
       ${fact('Point de départ', esc(st.startAddress) || (st.startGps ? '' : '<span style="color:var(--warn)">à renseigner</span>'))}${fact('GPS du départ', st.startGps ? esc(gpsText(st.startGps)) : '<span style="color:var(--warn)">à renseigner</span>')}${fact('Heure de départ', esc(st.startTime))}${fact('Jours de tournée', (st.workDays || []).map(d => DOW[d]).join(', '))}
@@ -2905,7 +3244,8 @@ function cloudCard() {
   let body;
   if (!c.configured) body = `<p class="hint">Copie automatique de tes fiches, passages, besoins et factures dans ton propre espace Firebase, gratuit. Les photos restent dans ce téléphone et dans tes sauvegardes complètes.</p><div class="row-actions"><button class="btn sm primary" data-action="cloud" data-op="enable">Activer</button><button class="btn sm ghost" data-action="cloud" data-op="setup">Autre projet Firebase</button></div>`;
   else if (c.phase === 'ready') body = `<dl class="facts"><div><dt>Compte</dt><dd>${esc(c.user.email || '')}</dd></div><div><dt>État</dt><dd>${c.dirty ? `${c.dirty} modification${c.dirty > 1 ? 's' : ''} en attente d’envoi` : 'À jour'}</dd></div><div><dt>Dernier envoi</dt><dd>${c.last ? new Date(c.last).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '–'}</dd></div><div><dt>Projet</dt><dd>${esc(c.project)}</dd></div></dl>${c.error ? `<p class="errors">${esc(c.error)}</p>` : ''}<div class="row-actions"><button class="btn sm" data-action="cloud" data-op="pushall">Tout renvoyer</button><button class="btn sm ghost" data-action="cloud" data-op="pull">Restaurer depuis le cloud</button><button class="btn sm ghost" data-action="cloud" data-op="signout">Se déconnecter</button></div>`;
-  else if (c.phase === 'signedout') body = `<p class="hint">Projet ${esc(c.project)} configuré. Connecte-toi pour activer la copie automatique.</p><div class="row-actions"><button class="btn sm primary" data-action="cloud" data-op="login">Se connecter</button><button class="btn sm ghost danger" data-action="cloud" data-op="forget">Retirer la configuration</button></div>`;
+  else if (c.phase === 'signedout') body = `<p class="hint">Projet ${esc(c.project)} configuré. Connecte-toi pour activer la copie automatique.</p><div class="row-actions"><button class="btn sm primary" data-action="cloud" data-op="login">Se connecter</button>${Cloud.builtin() ? '' : '<button class="btn sm ghost danger" data-action="cloud" data-op="forget">Retirer la configuration</button>'}</div>`;
+  else if (c.phase === 'checking') body = `<p class="loading">Vérification du compte…</p>`;
   else if (c.phase === 'error') body = `<p class="errors">${esc(c.error)}</p><div class="row-actions"><button class="btn sm" data-action="cloud" data-op="retry">Réessayer</button><button class="btn sm ghost" data-action="cloud" data-op="setup">Modifier la configuration</button><button class="btn sm ghost danger" data-action="cloud" data-op="forget">Retirer</button></div>`;
   else body = `<p class="loading">Connexion au cloud…</p>`;
   return `<section class="card"><div class="card-head"><h2>Sauvegarde cloud</h2></div>${body}</section>`;
@@ -2916,7 +3256,7 @@ async function cloudAction(b) {
   if (op === 'login') return openCloudLogin();
   if (op === 'retry') { Cloud.start(); return; }
   if (op === 'enable') { Cloud.enable(); setTimeout(openCloudLogin, 300); return; }
-  if (op === 'signout') { await Cloud.signOut(); toast('Déconnecté du cloud'); return; }
+  if (op === 'signout') { if (Cloud.builtin() && !armed(b, 'Confirmer : Tournée se verrouille')) return; await Cloud.signOut(); return; }
   if (op === 'forget') { if (!armed(b, 'Confirmer')) return; Cloud.forget(); toast('Configuration cloud retirée (rien n’est effacé dans Firebase)'); return; }
   if (op === 'pushall') { try { const n = await Cloud.pushAll(); toast(`${n} éléments envoyés au cloud`); } catch (e) { toast(Cloud.errFr(e), true); } return; }
   if (op === 'pull') {
@@ -3123,6 +3463,9 @@ const ACTIONS = {
   pool: b => { UI.poolId = b.dataset.id; render(); window.scrollTo(0, 0); },
   'new-pool': () => openPoolForm(null),
   'edit-pool': b => openPoolForm(b.dataset.id),
+  tour: () => Tour.open({ replay: true }),
+  'demo-load': () => Demo.load(),
+  'demo-clear': b => { if (!armed(b, 'Confirmer l’effacement')) return; Demo.clear(); },
   equip: b => openEquip(b.dataset.id, b.dataset.i),
   'back-pools': () => { UI.poolId = null; render(); },
   calc: b => openCalc(b.dataset.id),
