@@ -1,6 +1,6 @@
 /* Tournée Piscines : fonctionnement hors ligne.
    Change VERSION à chaque mise en ligne d'une nouvelle version de l'appli. */
-const VERSION = 'tournee-v1.7.2';
+const VERSION = 'tournee-v1.9.1';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -36,7 +36,8 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+  // Polices et SDK Firebase : gardés en cache pour fonctionner hors ligne (les échanges avec Firestore ne passent pas par ici).
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com' || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) {
     e.respondWith((async () => {
       const c = await caches.open('tournee-fonts');
       const hit = await c.match(req);
