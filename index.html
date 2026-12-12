@@ -1097,7 +1097,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.14.2';
+const APP_VERSION = '1.14.3';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -3636,7 +3636,7 @@ async function openQuoteReady(id) {
 function quotesCard() {
   const list = Object.values(S.quotes).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 6);
   if (!list.length) return '';
-  return `<section class="card"><div class="card-head"><h2>Devis faits sur l’iPhone</h2></div><div class="qlist">${list.map(q => `<button class="qitem" data-action="quote-open" data-id="${esc(q.id)}"><span class="qt"><strong>${esc(q.number)}</strong><span class="muted sm">${esc((q.client || {}).name || '')} · ${shortDate(q.date)}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="num">${eur((q.details || {}).pricePerPassage)}</span>${q.macId ? '<span class="badge ok">Dans le Mac</span>' : '<span class="badge">En attente du Mac</span>'}</span></button>`).join('')}</div></section>`;
+  return `<section class="card"><div class="card-head"><h2>Derniers devis</h2></div><div class="qlist">${list.map(q => `<button class="qitem" data-action="quote-open" data-id="${esc(q.id)}"><span class="qt"><strong>${esc(q.number)}</strong><span class="muted sm">${esc((q.client || {}).name || '')} · ${shortDate(q.date)}${q.from === 'claude' ? ' · via Claude' : ''}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="num">${eur((q.details || {}).pricePerPassage)}</span>${q.macId ? '<span class="badge ok">Dans le Mac</span>' : '<span class="badge">En attente du Mac</span>'}</span></button>`).join('')}</div></section>`;
 }
 
 /* ========== FACTURATION ========== */
