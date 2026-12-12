@@ -826,8 +826,10 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
             </Row>
             <Row gutter={24}>
               <Col span={12}>
-                <Form.Item label="Intitulé" name="subject">
-                  <Input placeholder="ex. Maintenance de piscine – saison 2027" />
+                <Form.Item label={isWorks ? "Nom de la prestation" : "Intitulé"} name="subject">
+                  <Input
+                    placeholder={isWorks ? "ex. Remplacement de la pompe de filtration" : "ex. Maintenance de piscine – saison 2027"}
+                  />
                 </Form.Item>
               </Col>
               <Col span={4}>
@@ -940,7 +942,7 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
                                   Boolean(lineService?.usesCalendar) || lineDates.length > 0;
                                 return (
                                   <DragHandleCell rowKey={record.index.toString()}>
-                                    {services.length > 0 && (
+                                    {services.length > 0 && !isWorks && (
                                       <Space.Compact style={{ width: "100%", marginBottom: 6 }}>
                                         <Form.Item name={[field.name, "serviceId"]} noStyle>
                                           <Select
@@ -975,7 +977,11 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
                                       ]}
                                       noStyle
                                     >
-                                      <TextArea rows={4} autoSize />
+                                      <TextArea
+                                        rows={4}
+                                        autoSize
+                                        placeholder={isWorks ? "Nom de la prestation (détails à la ligne en dessous)" : undefined}
+                                      />
                                     </Form.Item>
                                   </DragHandleCell>
                                 );
