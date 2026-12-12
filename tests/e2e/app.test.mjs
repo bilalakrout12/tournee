@@ -115,6 +115,7 @@ describe('devis', () => {
     const months = await app.page.$$eval('.sheet [data-q=from] option', o => o.map(x => x.textContent));
     assert.deepEqual(months.slice(1, 4), ['Janvier', 'Février', 'Mars']);
     assert.ok(months.every(m => !/\d{4}/.test(m)), 'aucune année proposée');
+    assert.equal(await app.page.inputValue('.sheet [name=included]'), 'Aspiration du bassin\nNettoyage de la poche filtrante\nÉquilibrage de l\'eau\nVérification des installations', 'éléments inclus pré-remplis');
     await app.page.selectOption('.sheet [name=client]', 'c1');
     await app.page.fill('.sheet [name=title]', 'Entretien hiver');
     await app.page.fill('.sheet [name=price]', '70');
@@ -125,6 +126,7 @@ describe('devis', () => {
     const q = await app.T(T => Object.values(T.S.quotes).find(x => x.details.title === 'Entretien hiver'));
     assert.equal(q.number, 'DEV-2026-13'.replace('2026', q.date.slice(0, 4)));
     assert.deepEqual(q.details.schedule[0].period, ['2000-10', '2001-03']);
+    assert.match(q.details.included, /^Aspiration du bassin\n/);
     assert.equal(await app.T((T, p) => T.quotePeriod(p), q.details.schedule[0].period), 'D\'octobre à mars');
     const freq = await app.T((T, s) => T.freqFromSchedule(s), q.details.schedule);
     assert.deepEqual(freq.map((f, i) => f > 0 ? i + 1 : 0).filter(Boolean), [1, 2, 3, 10, 11, 12]);

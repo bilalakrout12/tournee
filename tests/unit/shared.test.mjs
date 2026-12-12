@@ -35,3 +35,9 @@ test('périodes des devis : Mac = connecteur, sans année', () => {
     assert.equal(macQuote.periodMonths(cloud.makePeriod(a, b)).length, ((b - a + 12) % 12) + 1);
   }
 });
+
+test('nouveau devis d’entretien du Mac : éléments inclus pré-remplis, devis existants intacts', () => {
+  assert.equal(macQuote.newQuoteDetails().included, macQuote.DEFAULT_INCLUDED);
+  assert.equal(macQuote.emptyQuoteDetails().included, '');
+  assert.equal(macQuote.DEFAULT_INCLUDED.split('\n').length, 4);
+});

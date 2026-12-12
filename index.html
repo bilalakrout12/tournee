@@ -1104,7 +1104,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.18.3';
+const APP_VERSION = '1.18.4';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -3619,6 +3619,8 @@ function quoteMessage(q, org) {
   return { subject: fill(t.quoteSubject || 'Devis {numero} – {entreprise}'), body: fill(t.quoteBody || 'Bonjour {civilite} {nom},\n\nVoici votre devis n° {numero}.\n\nBonne journée,\n{entreprise}') };
 }
 
+// Proposé dans « Ce qui est inclus » d'un nouveau devis (modifiable) ; même texte que Tournée Mac
+const QUOTE_INCLUDED_DEFAULT = 'Aspiration du bassin\nNettoyage de la poche filtrante\nÉquilibrage de l\'eau\nVérification des installations';
 function openQuote() {
   const org = macOrg();
   if (!org) {
@@ -3643,7 +3645,7 @@ function openQuote() {
       </div>
       ${services.length ? `<label class="f"><span>Depuis le catalogue</span><select name="service"><option value="">—</option>${services.map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.price ? ' · ' + eur(s.price) : ''}</option>`).join('')}</select></label>` : ''}
       <label class="f" data-req="title"><span>Prestation</span><input name="title" placeholder="ex. Entretien complet"></label>
-      <label class="f"><span>Ce qui est inclus <small>(une ligne par élément)</small></span><textarea name="included" rows="4" placeholder="Aspiration du bassin&#10;Nettoyage de la ligne d’eau"></textarea></label>
+      <label class="f"><span>Ce qui est inclus <small>(une ligne par élément)</small></span><textarea name="included" rows="4">${esc(QUOTE_INCLUDED_DEFAULT)}</textarea></label>
       <label class="f" data-req="price"><span>Prix par passage (€)</span><input name="price" inputmode="decimal"></label>
       <div class="f"><span>Planning</span><div id="q-rows" class="form">${schedRow()}</div><button type="button" class="btn sm ghost" data-q="add" style="justify-self:start">+ Période</button></div>
       <label class="f"><span>Intitulé <small>(facultatif)</small></span><input name="subject" placeholder="ex. Entretien de piscine – saison 2027"></label>
@@ -3750,7 +3752,7 @@ function openQuoteMail(id, q, file, msg) {
     <label class="f"><span>Destinataire</span><input id="qm-to" type="email" inputmode="email" autocomplete="off" value="${esc((q.client || {}).email || '')}" placeholder="adresse@exemple.fr"></label>
     <label class="f"><span>Objet</span><input id="qm-subj" value="${esc(msg.subject)}"></label>
     <label class="f"><span>Message</span><textarea id="qm-body" rows="8">${esc(msg.body)}</textarea></label>
-    <p class="hint">Part de contact@aquaprestigesttropez.com avec le PDF « ${esc(file.name)} », ta signature et ton logo. Plusieurs destinataires : sépare-les par une virgule.</p></div>`,
+    <p class="hint">Part de contact@aquaprestigesttropez.com avec le PDF « ${esc(file.name)} » et ta signature Gmail. Plusieurs destinataires : sépare-les par une virgule.</p></div>`,
     foot: `<button class="btn primary block" data-v="go">Envoyer l’e-mail</button>` });
   el.querySelector('[data-v="go"]').addEventListener('click', async e => {
     const b = e.currentTarget; b.blur();
