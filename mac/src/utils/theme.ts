@@ -16,10 +16,13 @@ const DARK = {
   accent: "#F2F3F5", accentFg: "#000000", ok: "#5BD08A", warn: "#F2A541", bad: "#FF6B6B",
 };
 
+const darkQuery = () =>
+  typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
 export const useSystemDark = () => {
-  const q = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  const [dark, setDark] = useState(!!q?.matches);
+  const [dark, setDark] = useState(() => !!darkQuery()?.matches);
   useEffect(() => {
+    const q = darkQuery();
     if (!q) return;
     const on = (e: MediaQueryListEvent) => setDark(e.matches);
     q.addEventListener("change", on);

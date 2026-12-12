@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router";
 import { Divider, Menu, Select, message } from "antd";
 import { useAtomValue, useSetAtom } from "jotai";
@@ -46,6 +46,9 @@ export default function BaseLayout() {
   const [messageApi, contextHolder] = message.useMessage();
   const refreshInvoices = useSetAtom(setInvoicesAtom);
   const refreshClients = useSetAtom(setClientsAtom);
+  // Toujours la dernière version, sans relancer la synchronisation à chaque rendu
+  const ui = useRef({ messageApi, refreshInvoices, refreshClients });
+  ui.current = { messageApi, refreshInvoices, refreshClients };
 
   const organizations = useAtomValue(organizationsAtom);
   const organizationId = useAtomValue(organizationIdAtom);
@@ -70,6 +73,7 @@ export default function BaseLayout() {
     if (cloud.status !== "ready" || !organizationId) return;
     let alive = true;
     const run = async () => {
+      const { messageApi, refreshInvoices, refreshClients } = ui.current;
       try {
         const n = await importRemoteQuotes(organizationId);
         if (n > 0 && alive) {

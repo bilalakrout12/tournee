@@ -41,7 +41,7 @@ const NormalizeNamesModal = ({ open, clients, onClose, onDone }: { open: boolean
         const changed = n.name !== (c.name || "") || (n.civility || "") !== (c.civility || "");
         return { id: c.id, before: fullClientName(c), civility: n.civility, name: n.name, ambiguous: n.ambiguous, org: n.org, checked: changed, client: c };
       }),
-    [clients, open],
+    [clients],
   );
   const [rows, setRows] = useState<Row[]>(initial);
   const [saving, setSaving] = useState(false);
