@@ -37,6 +37,33 @@ const decodeLogo = (logo: unknown): string | null => {
   return null;
 };
 
+/** Logo en JPEG sur fond blanc (pour le PDF du connecteur Claude, qui n'a pas de canvas) */
+const logoJpeg = (src: string | null): Promise<{ b64: string; w: number; h: number } | null> =>
+  new Promise((resolve) => {
+    if (!src) return resolve(null);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const k = Math.min(1, 480 / Math.max(img.naturalWidth || 480, img.naturalHeight || 360));
+        const w = Math.max(1, Math.round((img.naturalWidth || 480) * k));
+        const h = Math.max(1, Math.round((img.naturalHeight || 360) * k));
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const g = c.getContext("2d");
+        if (!g) return resolve(null);
+        g.fillStyle = "#FFFFFF";
+        g.fillRect(0, 0, w, h);
+        g.drawImage(img, 0, 0, w, h);
+        resolve({ b64: c.toDataURL("image/jpeg", 0.9).split(",")[1], w, h });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+
 /** N'écrit que ce qui a changé depuis la dernière copie */
 const putIfChanged = async (orgId: string, part: string, data: Record<string, unknown>) => {
   const json = JSON.stringify(data);
@@ -85,6 +112,7 @@ const pushMirrorNow = async (organizationId: string) => {
     iban: org.iban || "",
     currency: org.currency || "EUR",
     logo: logo && logo.length <= LOGO_MAX ? logo : null,
+    logoJpeg: await logoJpeg(logo),
     texts: parseDocumentTexts(org.document_texts),
     messages: parseTemplates(org.message_templates),
     appearance: appearanceLight,

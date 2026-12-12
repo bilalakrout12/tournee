@@ -1,0 +1,8 @@
+name = "tournee-connecteur"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+workers_dev = true
+
+[vars]
+USER_UID = "adnBdZKvrmXzPfxF4fvBExWlWer1"
+PROJECT_ID = "tournee-10c61"
