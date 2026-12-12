@@ -52,12 +52,19 @@ export const subscribeCloud = (listener: () => void) => {
 export const getCloud = () => state;
 
 // Le téléphone encode les tableaux de tableaux en { __a: "<json>" } (limite de Firestore)
+const parseArray = (json: string) => {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return []; // document abîmé : on ne bloque pas la lecture des autres
+  }
+};
 const dec = (v: any): any =>
   Array.isArray(v)
     ? v.map(dec)
     : v && typeof v === "object"
       ? typeof v.__a === "string" && Object.keys(v).length === 1
-        ? JSON.parse(v.__a)
+        ? parseArray(v.__a)
         : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]))
       : v;
 
