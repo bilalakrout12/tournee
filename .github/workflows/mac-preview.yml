@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths: ["mac/**", ".github/preview/**", ".github/workflows/mac-preview.yml"]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   preview:
     runs-on: ubuntu-latest
@@ -31,3 +33,10 @@ jobs:
         with:
           name: apercu-mac
           path: .github/preview/run/shots
+      - name: Publier les captures sur la branche preview
+        working-directory: .github/preview/run/shots
+        run: |
+          git init -q && git checkout -q -b preview
+          git config user.name "apercu" && git config user.email "apercu@users.noreply.github.com"
+          git add . && git commit -qm "Captures ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" preview
