@@ -1,0 +1,249 @@
+// Connecteur Cloudflare (cloud/worker.js) : OAuth, outils MCP, PDF, trajets, e-mails.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { startBackend, UID, PASSWORD, TINY_JPEG } from '../support/fake-backend.mjs';
+
+const worker = (await import('../../cloud/worker.js')).default;
+let B, env, ACCESS = '';
+const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
+const W = (path, init) => worker.fetch(new Request('https://w.dev' + path, init), env);
+const form = body => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body).toString() });
+const rpc = async (method, params, { notif = false, token = ACCESS } = {}) => {
+  const r = await W('/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(notif ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: 1, method, params }) });
+  return r.status === 202 ? null : r.json();
+};
+const tool = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).result;
+const ok = r => { assert.ok(!r.isError, r.content && r.content[0] && r.content[0].text); return r.structuredContent; };
+const refused = r => { assert.equal(r.isError, true); return r.content[0].text; };
+
+before(async () => {
+  B = await startBackend();
+  env = B.env;
+  B.seed('mac/org', {
+    organizationId: 'o1', name: 'Aqua Test', address: '1 rue du Port\n83990 Saint-Tropez', email: 'contact@exemple.fr', phone: '06 00 00 00 00',
+    website: 'exemple.fr', currency: 'EUR', logoJpeg: { b64: TINY_JPEG, w: 2, h: 2 }, quoteNumberFormat: 'DEV-{year}-{number}', quoteNumberCounter: 12,
+    texts: { activity: 'Pisciniste', legalMentions: 'TVA non applicable, art. 293 B du CGI.' },
+    messages: { quoteSubject: 'Devis {numero} – {entreprise}', quoteBody: 'Bonjour {civilite} {nom},\n\nVoici votre devis n° {numero}.', signature: 'Signature test' },
+  });
+  B.seed('mac/services', { list: [{ id: 's1', name: 'Entretien complet', description: 'Entretien complet\nAspiration du bassin', price: 70, unit: 'passage' }] });
+  B.seed('mac/clients', { list: [{ id: 'c1', name: 'DURAND Paul', civility: 'M.', address: 'Chemin des Pins\n83990 Saint-Tropez', email: 'durand@exemple.fr' }] });
+  B.seed('pools/p1', { name: 'M. MARTIN Luc', address: 'Gassin', email: 'martin@exemple.fr' });
+});
+after(() => B.close());
+
+describe('connexion OAuth', () => {
+  let reg, verifier, code, tokens;
+  test('sans jeton : 401 avec l’adresse des métadonnées', async () => {
+    const r = await W('/mcp', { method: 'POST', body: '{}' });
+    assert.equal(r.status, 401);
+    assert.match(r.headers.get('www-authenticate'), /resource_metadata=/);
+    const meta = await (await W('/.well-known/oauth-protected-resource')).json();
+    assert.deepEqual(meta.authorization_servers, ['https://w.dev']);
+  });
+  test('enregistrement : adresses de retour en https uniquement', async () => {
+    const bad = await W('/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: ['http://evil.com/cb'] }) });
+    assert.equal(bad.status, 400);
+    reg = await (await W('/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [REDIRECT] }) })).json();
+    assert.ok(reg.client_id);
+  });
+  const params = () => {
+    verifier = verifier || randomBytes(32).toString('base64url');
+    return { response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state: 'xyz' };
+  };
+  test('page de connexion, mauvais mot de passe, autre compte', async () => {
+    const page = await W('/authorize?' + new URLSearchParams(params()));
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Autoriser Claude/);
+    const wrong = await W('/authorize', form({ ...params(), email: 'owner@ex.fr', password: 'faux' }));
+    assert.equal(wrong.status, 401);
+    assert.match(await wrong.text(), /mot de passe incorrect/);
+    const other = await W('/authorize', form({ ...params(), email: 'x@ex.fr', password: PASSWORD }));
+    assert.equal(other.status, 401);
+    assert.match(await other.text(), /n’a pas accès/);
+    const noPkce = await W('/authorize?' + new URLSearchParams({ ...params(), code_challenge_method: 'plain' }));
+    assert.equal(noPkce.status, 400);
+    const wrongRedirect = await W('/authorize?' + new URLSearchParams({ ...params(), redirect_uri: 'https://evil.com/cb' }));
+    assert.equal(wrongRedirect.status, 400);
+  });
+  test('code → jeton, avec PKCE ; rafraîchissement', async () => {
+    const r = await W('/authorize', { ...form({ ...params(), email: 'owner@ex.fr', password: PASSWORD }), redirect: 'manual' });
+    assert.equal(r.status, 302);
+    const loc = new URL(r.headers.get('location'));
+    assert.equal(loc.origin + loc.pathname, REDIRECT);
+    assert.equal(loc.searchParams.get('state'), 'xyz');
+    code = loc.searchParams.get('code');
+    const badPkce = await W('/token', form({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: reg.client_id, code_verifier: 'faux' }));
+    assert.equal(badPkce.status, 400);
+    tokens = await (await W('/token', form({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: reg.client_id, code_verifier: verifier }))).json();
+    assert.ok(tokens.access_token && tokens.refresh_token);
+    assert.equal(tokens.expires_in, 86400);
+    const ref = await (await W('/token', form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token }))).json();
+    assert.ok(ref.access_token);
+    const swapped = await W('/token', form({ grant_type: 'refresh_token', refresh_token: tokens.access_token }));
+    assert.equal(swapped.status, 400);
+    ACCESS = tokens.access_token;
+  });
+  test('jetons falsifiés et ancienne adresse refusés', async () => {
+    const [body] = ACCESS.split('.');
+    const forged = await W('/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + body + '.AAAA' }, body: '{}' });
+    assert.equal(forged.status, 401);
+    assert.equal((await W('/mcp/' + env.MCP_TOKEN, { method: 'POST', body: '{}' })).status, 410);
+  });
+});
+
+describe('protocole MCP', () => {
+  test('initialize, notification, liste des outils', async () => {
+    assert.equal((await rpc('initialize', { protocolVersion: '2025-06-18' })).result.serverInfo.name, 'tournee');
+    assert.equal(await rpc('notifications/initialized', {}, { notif: true }), null);
+    const names = (await rpc('tools/list', {})).result.tools.map(t => t.name);
+    for (const n of ['chercher_clients', 'lister_prestations', 'creer_devis', 'envoyer_devis_email', 'lister_devis', 'marquer_devis_envoye', 'decrire_donnees', 'lister', 'lire', 'creer', 'modifier', 'supprimer']) assert.ok(names.includes(n), n);
+  });
+  test('méthode inconnue → erreur JSON-RPC', async () => {
+    const r = await rpc('inexistant', {});
+    assert.equal(r.error.code, -32601);
+  });
+});
+
+describe('devis', () => {
+  let quote;
+  test('chercher clients et prestations', async () => {
+    const c = ok(await tool('chercher_clients', { recherche: 'saint tropez' }));
+    assert.deepEqual(c.clients.map(x => x.source), ['Tournée Mac']);
+    assert.equal(B.state.jwtValid, true, 'le jeton du compte de service est bien signé');
+    assert.equal(ok(await tool('lister_prestations')).prestations[0].nom, 'Entretien complet');
+  });
+  test('création : numéro, nom normalisé, période sans année, PDF signé', async () => {
+    quote = ok(await tool('creer_devis', {
+      client: { id_mac: 'c1' }, id_prestation: 's1', prestation: 'Entretien complet', inclus: ['Aspiration du bassin'], prix_par_passage: 70,
+      planning: [{ debut: '2027-05', fin: '2027-09', frequence: 'weekly' }, { debut: '10', fin: '3', frequence: 'monthly' }], date: '2026-12-12',
+    }));
+    assert.equal(quote.numero, 'DEV-2026-13');
+    assert.equal(quote.email_client, 'durand@exemple.fr');
+    assert.match(quote.message, /^Bonjour M\. DURAND Paul,/);
+    const saved = B.read('quotes/' + quote.id);
+    assert.deepEqual(saved.details.schedule.map(r => r.period), [['2000-05', '2000-09'], ['2000-10', '2001-03']]);
+    const pdf = await worker.fetch(new Request(quote.lien_pdf), env);
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+    const forged = await worker.fetch(new Request(quote.lien_pdf.replace(/sig=../, 'sig=00')), env);
+    assert.equal(forged.status, 403);
+  });
+  test('nouveau client, prix manquant refusé, liste, marqué envoyé', async () => {
+    const n = ok(await tool('creer_devis', { client: { nom: 'Mme Nouvelle Anne', email: 'n@ex.fr' }, prestation: 'Remise en route', prix_par_passage: 180 }));
+    assert.equal(n.email_client, 'n@ex.fr');
+    assert.match(refused(await tool('creer_devis', { client: { nom: 'Z' }, prestation: 'x' })), /Prix par passage invalide/);
+    const list = ok(await tool('lister_devis')).devis;
+    assert.ok(list.length >= 2);
+    assert.equal(ok(await tool('marquer_devis_envoye', { id: quote.id })).envoye, true);
+  });
+  test('envoi par e-mail : PDF joint, signature, copie, devis marqué envoyé', async () => {
+    const before = B.state.smtp.length;
+    const r = ok(await tool('envoyer_devis_email', { id: quote.id }));
+    assert.deepEqual(r.a, ['durand@exemple.fr']);
+    const mail = B.state.smtp[before];
+    assert.ok(mail.cmds.includes('RCPT TO:<durand@exemple.fr>'));
+    assert.ok(mail.cmds.includes('RCPT TO:<copie@exemple.fr>'));
+    assert.match(mail.data, /filename="Devis DEV-2026-13\.pdf"/);
+    assert.ok(B.read('quotes/' + quote.id).sentAt);
+  });
+});
+
+describe('contrôle complet des données', () => {
+  before(() => {
+    B.seed('mac_docs/f1', { kind: 'invoice', number: 'F-12', state: 'sent', clientId: 'c1', lineItems: [{ description: 'Passage', quantity: 4, unitPrice: 7000 }], total: 28000, organizationId: 'o1', by: 'mac', updatedAt: '2026-12-12T08:00:00Z' });
+    B.seed('lines/l1', { poolId: 'p1', month: '2026-12', date: '2026-12-03', kind: 'passage', label: 'Entretien', qty: 1, unitPrice: 70 });
+  });
+  test('décrire et lister', async () => {
+    assert.ok(Object.keys(ok(await tool('decrire_donnees')).collections).includes('factures_devis'));
+    assert.equal(ok(await tool('lister', { collection: 'lignes', depuis: '2026-12-01' })).nombre, 1);
+  });
+  test('créer une fiche et un client : noms normalisés, auteur « claude »', async () => {
+    const f = ok(await tool('creer', { collection: 'fiches', donnees: { name: 'jean-pierre MARTIN', price: 75 } }));
+    assert.equal(f.cree.name, 'MARTIN Jean-Pierre');
+    const c = ok(await tool('creer', { collection: 'clients', donnees: { name: 'Martin Jean-Pierre', civility: 'Monsieur' } }));
+    assert.equal(c.cree.civility, 'M.');
+    assert.equal(c.cree.by, 'claude');
+    const inv = ok(await tool('creer', { collection: 'factures_devis', donnees: { kind: 'invoice', clientId: c.id, date: '2026-12-31', lineItems: [{ description: 'x', quantity: 1, unitPrice: 100 }], number: 'PIRATE' } }));
+    assert.equal(inv.cree.state, 'draft');
+    assert.equal(inv.cree.number, undefined, 'le Mac seul numérote les factures');
+    assert.equal(ok(await tool('supprimer', { collection: 'fiches', id: f.id })).archive, true);
+  });
+  test('facture émise : seul l’état change, suppression interdite', async () => {
+    assert.match(refused(await tool('modifier', { collection: 'factures_devis', id: 'f1', champs: { lineItems: [] } })), /seul l’état peut changer/);
+    assert.deepEqual(ok(await tool('modifier', { collection: 'factures_devis', id: 'f1', champs: { state: 'paid' } })).modifie, ['state']);
+    assert.match(refused(await tool('supprimer', { collection: 'factures_devis', id: 'f1' })), /suppression interdite/);
+  });
+  test('lignes : modification et suppression', async () => {
+    assert.deepEqual(ok(await tool('modifier', { collection: 'lignes', id: 'l1', champs: { qty: 2 } })).modifie, ['qty']);
+    assert.equal(ok(await tool('supprimer', { collection: 'lignes', id: 'l1' })).supprime, true);
+    assert.equal(B.docs.has('lines/l1'), false);
+  });
+});
+
+describe('trajets (/route)', () => {
+  const route = (token, body) => W('/route', { method: 'POST', headers: { Authorization: 'Bearer ' + token, Origin: 'https://bilalakrout12.github.io', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  test('propriétaire et membres seulement', async () => {
+    assert.equal((await route('nope', { legs: [] })).status, 401);
+    assert.equal((await route('id-stranger', { legs: [] })).status, 401);
+    assert.equal((await route('id-member', { legs: [] })).status, 200);
+  });
+  test('temps réel, coordonnées invalides, cache', async () => {
+    const r = await route('id-owner', { legs: [{ a: [43.27, 6.54], b: [43.3, 6.6] }, { a: [999, 0], b: [43, 6] }] });
+    assert.equal(r.headers.get('access-control-allow-origin'), 'https://bilalakrout12.github.io');
+    const j = await r.json();
+    assert.equal(j.legs[0].min, 15);
+    assert.equal(j.legs[0].delay, 2);
+    assert.match(j.legs[1].error, /invalides/);
+    const calls = B.state.tomtom;
+    await route('id-owner', { legs: [{ a: [43.27, 6.54], b: [43.3, 6.6] }] });
+    assert.equal(B.state.tomtom, calls, 'le même trajet est servi depuis le cache');
+  });
+});
+
+describe('e-mails (/send)', () => {
+  const send = (token, body) => W('/send', { method: 'POST', headers: { Authorization: 'Bearer ' + token, Origin: 'tauri://localhost', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const pdf = Buffer.from('%PDF-1.4 test').toString('base64');
+  test('réservé au propriétaire', async () => {
+    assert.equal((await send('nope', {})).status, 401);
+    assert.equal((await send('id-member', { to: ['a@b.fr'], subject: 's', text: 't' })).status, 401);
+  });
+  test('message complet : expéditeur, objet encodé, PDF, logo, signature, point protégé', async () => {
+    const n = B.state.smtp.length;
+    const r = await send('id-owner', { to: ['client@exemple.fr'], subject: 'Facture F-12 – été', text: 'Bonjour,\n.\nFin', attachments: [{ filename: 'Facture F-12.pdf', contentType: 'application/pdf', b64: pdf }] });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('access-control-allow-origin'), 'tauri://localhost');
+    const m = B.state.smtp[n];
+    assert.deepEqual(m.cmds.slice(0, 5), ['EHLO tournee.app', 'AUTH smtp-user', 'MAIL FROM:<contact@exemple.fr>', 'RCPT TO:<client@exemple.fr>', 'RCPT TO:<copie@exemple.fr>']);
+    assert.match(m.data, /From: Aqua Test <contact@exemple\.fr>/);
+    assert.match(m.data, /Subject: =\?UTF-8\?B\?/);
+    assert.match(m.data, /filename="Facture F-12\.pdf"/);
+    assert.match(m.data, /Content-ID: <logo@tournee>/);
+    assert.doesNotMatch(m.data, /\r\n\.\r\n/, 'une ligne « . » est doublée pour ne pas couper le message');
+    const text = m.data.split('Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n')[1].split('--')[0].replace(/\r\n/g, '');
+    assert.match(Buffer.from(text, 'base64').toString(), /Fin\n\n--\nSignature test$/);
+    const log = [...B.docs.keys()].filter(k => k.startsWith('mail_log/'));
+    assert.ok(log.length >= 1);
+  });
+  test('adresse invalide et mauvais identifiants SMTP', async () => {
+    const bad = await send('id-owner', { to: ['pas-une-adresse'], subject: 's', text: 't' });
+    assert.equal(bad.status, 502);
+    assert.match((await bad.json()).message, /Adresse e-mail invalide/);
+    const saved = env.SMTP_PASS;
+    env.SMTP_PASS = 'faux';
+    const r = await send('id-owner', { to: ['a@b.fr'], subject: 's', text: 't' });
+    env.SMTP_PASS = saved;
+    assert.equal(r.status, 502);
+    assert.match((await r.json()).message, /SMTP 535/);
+  });
+  test('sans identifiants : envoi désactivé proprement', async () => {
+    const saved = env.SMTP_PASS;
+    delete env.SMTP_PASS;
+    const r = await send('id-owner', { to: ['a@b.fr'], subject: 's', text: 't' });
+    env.SMTP_PASS = saved;
+    assert.match((await r.json()).message, /non activé/);
+  });
+});
+
+test('le propriétaire attendu par le test est bien celui configuré', () => assert.equal(env.USER_UID, UID));

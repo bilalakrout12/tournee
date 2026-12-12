@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
-<script>try{var t=localStorage.getItem('tournee-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<script>try{const t=localStorage.getItem('tournee-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <style>
 /* Design 1.7 « Agenda » : fond blanc (noir pur en sombre, assorti à la barre d'état de l'iPhone), encre presque noire,
    panneaux gris clair, une couleur douce par commune pour les passages, police Onest (repli : police système). */
@@ -927,7 +927,6 @@ const PKIND = { ph_minus: 'pH moins', ph_plus: 'pH plus', tac_plus: 'TAC +', cho
 const PARAM_OF = { ph_minus: 'ph', ph_plus: 'ph', tac_plus: 'tac', stab: 'cya', sel: 'sel' };
 const STEP_LABEL = { ph: 'de pH', tac: 'ppm de TAC', cya: 'ppm de stabilisant', sel: 'g/L de sel' };
 const PARAMS = { cl: { label: 'Chlore libre', unit: 'ppm', d: 1 }, ph: { label: 'pH', unit: '', d: 1 }, tac: { label: 'TAC', unit: 'ppm', d: 0 }, cya: { label: 'Stabilisant', unit: 'ppm', d: 0 }, redox: { label: 'Redox', unit: 'mV', d: 0 }, sel: { label: 'Sel', unit: 'g/L', d: 1 } };
-const PONCTUELS = ['Remise en route', 'Hivernage', 'Dépannage', 'Nettoyage', 'Vidange', 'Autre'];
 const PH_SCALE = [[6.8, '#F2C14E'], [7.0, '#F0A44C'], [7.2, '#EB834B'], [7.4, '#E2604F'], [7.6, '#D64460'], [7.8, '#C5356C'], [8.2, '#A8296F']];
 const DPD_SCALE = [[0, '#F8ECF1'], [0.5, '#F1CADA'], [1, '#E8A7C2'], [1.5, '#DE88AE'], [2, '#D46B9B'], [3, '#BF4E86'], [5, '#9E306C']];
 const TAC_SCALE = [[0, '#E6D65A'], [40, '#C9CF5E'], [80, '#9EC266'], [120, '#6DAF7E'], [180, '#44998C'], [240, '#2B7E89']];
@@ -957,7 +956,6 @@ const today = () => L.ymd(new Date());
 const clone = o => JSON.parse(JSON.stringify(o ?? null));
 const nf = (v, d = 1) => (v == null || v === '' || !Number.isFinite(+v)) ? '–' : (+v).toLocaleString('fr-FR', { maximumFractionDigits: d });
 const eur = v => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(+v || 0);
-const hm = m => { m = Math.round(m); return `${Math.floor(m / 60)}h${String(((m % 60) + 60) % 60).padStart(2, '0')}`; };
 const SCALE = 2.2;
 const DOW1 = ['', 'L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const hmS = m => { m = Math.round(m); const h = Math.floor(m / 60), r = ((m % 60) + 60) % 60; return r ? `${h} h ${String(r).padStart(2, '0')}` : `${h} h`; };
@@ -1106,7 +1104,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.18.2';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1195,11 +1193,6 @@ const Cloud = (() => {
   let dirty = new Set(ls.get(K_DIRTY, []));
   const saveDirty = () => ls.set(K_DIRTY, [...dirty]);
   const changed = () => { try { schedule(); } catch { } };
-  function parseCfg(txt) {
-    const o = {}, re = /["']?(apiKey|authDomain|projectId|storageBucket|messagingSenderId|appId)["']?\s*:\s*["']([^"']+)["']/g; let m;
-    while ((m = re.exec(txt || ''))) o[m[1]] = m[2];
-    return o.apiKey && o.projectId && o.appId ? o : null;
-  }
   const loadScript = src => new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('Firebase injoignable : vérifie ta connexion internet.')); document.head.appendChild(el); });
   async function load() {
     if (!loadP) loadP = (async () => {
@@ -1229,13 +1222,6 @@ const Cloud = (() => {
   function flush() { if (st.phase === 'ready') [...dirty].forEach(push); }
   function onWrite(path) { if (!cfg()) return; dirty.add(path); saveDirty(); if (st.phase === 'ready') push(path); else changed(); }
   function markAll(keys) { if (!cfg()) return; keys.forEach(k => dirty.add(k)); saveDirty(); }
-  async function pushAll() {
-    if (st.phase !== 'ready') throw new Error('Connecte-toi d’abord.');
-    const local = LocalDB.dump();
-    for (const c of COLS) { const snap = await fs.collection(`users/${st.user.uid}/${c}`).get(); snap.forEach(d => { const k = `${c}/${d.id}`; if (!(k in local)) dirty.add(k); }); }
-    Object.keys(local).forEach(k => dirty.add(k)); saveDirty(); flush();
-    return Object.keys(local).length;
-  }
   async function fetchAll() {
     const docs = {};
     for (const c of COLS) { const snap = await fs.collection(`users/${st.user.uid}/${c}`).get({ source: 'server' }); snap.forEach(d => { docs[`${c}/${d.id}`] = dec(d.data()); }); }
@@ -1261,7 +1247,8 @@ const Cloud = (() => {
   }
   // Photos : réduites (JPEG ~1280 px) et copiées dans users/<uid>/photos/<id>, une par document
   const K_PQ = 'tournee-photo-q', K_PALL = 'tournee-photo-all';
-  let pq = new Set(ls.get(K_PQ, [])), pBusy = false;
+  const pq = new Set(ls.get(K_PQ, []));
+  let pBusy = false;
   const savePq = () => ls.set(K_PQ, [...pq]);
   function queuePhoto(id) { if (!cfg() || !id) return; pq.add(id); savePq(); pumpPhotos(); }
   async function shrink(blob, max) {
@@ -1320,21 +1307,9 @@ const Cloud = (() => {
   async function revoke(uid) { await load(); await fs.doc(`members/${uid}`).delete(); }
   function clearDirty() { dirty = new Set(); saveDirty(); }
   const builtin = () => { const c = cfg(); return !!c && c.apiKey === BUILTIN.apiKey; };
-  async function pullAll() {
-    if (st.phase !== 'ready') throw new Error('Connecte-toi d’abord.');
-    const docs = await fetchAll();
-    if (!Object.keys(docs).length) throw new Error('Rien dans le cloud pour ce compte.');
-    await LocalDB.restoreDocs(docs); dirty = new Set(); saveDirty();
-    return Object.keys(docs).length;
-  }
   async function signIn(email, pw) { await load(); await au.signInWithEmailAndPassword(email, pw); }
-  async function signUp(email, pw) { await load(); await au.createUserWithEmailAndPassword(email, pw); }
   async function reset(email) { await load(); await au.sendPasswordResetEmail(email); }
   async function signOut() { if (au) await au.signOut(); }
-  function configure(txt) { const c = parseCfg(txt); if (!c) return false; ls.set(K_CFG, c); loadP = null; st.phase = 'loading'; st.error = ''; changed(); load().catch(() => { }); return true; }
-  function forget() { if (au) au.signOut().catch(() => { }); ls.set(K_CFG, 'off'); ls.set(K_DIRTY, null); dirty = new Set(); st.phase = 'off'; st.user = null; st.error = ''; changed(); }
-  function enable() { ls.set(K_CFG, null); loadP = null; start(); changed(); }
-  function start() { if (cfg()) { st.phase = 'loading'; load().catch(() => { }); } }
   function label() {
     if (!cfg()) return null;
     if (st.phase === 'ready') return dirty.size || st.pending ? { t: navigator.onLine === false ? 'Cloud · hors ligne' : 'Cloud · envoi…', c: '' } : { t: 'Cloud', c: 'ok' };
@@ -1344,10 +1319,10 @@ const Cloud = (() => {
   }
   function errFr(e) {
     const c = (e && e.code) || '';
-    return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'auth/credential-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'permission-denied': 'Accès refusé par le serveur.', 'unavailable': 'Serveur injoignable : vérifie ta connexion.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/admin-restricted-operation': 'Les inscriptions sont fermées pour le moment.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
+    return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'auth/credential-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/admin-restricted-operation': 'Les inscriptions sont fermées pour le moment.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
   }
   async function idToken() { try { const u = au && au.currentUser; return u ? await u.getIdToken() : null; } catch { return null; } }
-  return { idToken, start, load, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, fetchAll, release, checkMember, join, signInAnon, linkEmail, setMemberEmail, queuePhoto, fetchPhoto, invites, addInvite, delInvite, revoke, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
+  return { idToken, load, signIn, reset, signOut, fetchAll, release, checkMember, join, signInAnon, linkEmail, setMemberEmail, queuePhoto, fetchPhoto, invites, addInvite, delInvite, revoke, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
 })();
 
 /* ---------- Accès : compte obligatoire, code d'invitation (projet Firebase intégré) ----------
@@ -1668,14 +1643,6 @@ const Demo = (() => {
   return { load, clear, count };
 })();
 
-const CLOUD_RULES = `rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
-    }
-  }
-}`;
 
 const blobUrls = new Map();
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -1954,7 +1921,8 @@ function valueChips(v) {
 const Route = (() => {
   const API = 'https://tournee-connecteur.bilalakrout12.workers.dev/route', K = 'tournee-routes';
   let mem = {}; try { mem = JSON.parse(localStorage.getItem(K) || '{}'); } catch { mem = {}; }
-  let off = 0, queue = new Map(), timer = null, busy = false, lastErr = '';
+  const queue = new Map();
+  let off = 0, timer = null, busy = false, lastErr = '';
   const save = () => { try { const keys = Object.keys(mem); if (keys.length > 600) keys.sort((a, b) => mem[a].t - mem[b].t).slice(0, keys.length - 500).forEach(k => delete mem[k]); localStorage.setItem(K, JSON.stringify(mem)); } catch { } };
   const pt = g => `${(+g.lat).toFixed(5)},${(+g.lng).toFixed(5)}`;
   function get(a, b, date, depMin0) {
@@ -2169,7 +2137,7 @@ async function optimizeDay(date) {
   await run(ops, noGps.length ? `Ordre optimisé. ${noGps.length} piscine${noGps.length > 1 ? 's' : ''} sans GPS placée${noGps.length > 1 ? 's' : ''} en fin de journée.` : 'Ordre optimisé');
 }
 async function fillWeek() {
-  const st = settings(), days = L.weekDays(UI.week);
+  const st = settings();
   const plan = L.planWeek(UI.week, pools(), Object.values(S.stops), st, today());
   if (!plan.length) { toast('Rien à ajouter : chaque client a déjà ses passages sur les jours restants de la semaine.'); return; }
   const byDate = {};
@@ -2960,7 +2928,7 @@ function openVisit(id) {
 
 /* ========== PISCINES ========== */
 function poolCard(p) {
-  const st = settings(), hist = poolVisits(p.id), last = hist[hist.length - 1];
+  const hist = poolVisits(p.id), last = hist[hist.length - 1];
   const eqWarn = (p.equipment || []).some(e => eqAttn(eqStatus(e)));
   const f = L.freqFor(p, today());
   return `<button class="pcard" data-action="pool" data-id="${p.id}">
@@ -3000,7 +2968,7 @@ function spark(vals, t, label) {
 function viewPool(id) {
   const p = S.pools[id];
   if (!p) { UI.poolId = null; return viewPools(); }
-  const st = settings(), hist = poolVisits(id), last = hist[hist.length - 1], nxt = nextStopOf(id), nowYm = L.ym(today());
+  const st = settings(), hist = poolVisits(id), last = hist[hist.length - 1], nxt = nextStopOf(id);
   const navUrl = plansUrl(null, p.gps, p.address);
   const fact = (k, v) => `<div><dt>${k}</dt><dd>${v || '<span class="muted">–</span>'}</dd></div>`;
   const curM = +today().slice(5, 7);
@@ -3421,7 +3389,7 @@ const isUpperWord = w => /\p{L}{2,}/u.test(w) && w === w.toLocaleUpperCase('fr-F
 function normClientName(rawName, rawCiv) {
   const c1 = civOf(rawName), c0 = civOf((rawCiv || '') + ' ');
   const civility = c1.civ || c0.civ || '';
-  let rest = c1.rest.replace(/\s*,\s*/g, ' ').trim();
+  const rest = c1.rest.replace(/\s*,\s*/g, ' ').trim();
   if (!rest) return { civility, name: '', full: civility, ambiguous: true, org: false };
   if (NAME_ORG.test(rest)) { const name = rest; return { civility: '', name, full: name, ambiguous: false, org: true }; }
   const words = rest.split(' ');
@@ -3797,12 +3765,6 @@ function openQuoteMail(id, q, file, msg) {
   });
 }
 
-function quotesCard() {
-  const list = Object.values(S.quotes).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 6);
-  if (!list.length) return '';
-  return `<section class="card"><div class="card-head"><h2>Derniers devis</h2></div><div class="qlist">${list.map(q => `<button class="qitem" data-action="quote-open" data-id="${esc(q.id)}"><span class="qt"><strong>${esc(q.number)}</strong><span class="muted sm">${esc((q.client || {}).name || '')} · ${shortDate(q.date)}${q.from === 'claude' ? ' · via Claude' : ''}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="num">${eur((q.details || {}).pricePerPassage)}</span>${q.macId ? '<span class="badge ok">Dans le Mac</span>' : '<span class="badge">En attente du Mac</span>'}</span></button>`).join('')}</div></section>`;
-}
-
 function openNamesFix() {
   const list = Object.values(S.pools).filter(p => p && !p.demo && p.name).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const rows = list.map(p => { const n = normClientName(p.name); return { id: p.id, before: p.name, after: n.full, ambiguous: n.ambiguous, org: n.org, noCiv: !n.civility && !n.org }; });
@@ -3897,7 +3859,7 @@ function viewQuotes() {
 }
 function viewBilling() {
   if (UI.billView === 'quotes') return billSwitch() + viewQuotes();
-  const m = UI.billMonth, st = settings();
+  const m = UI.billMonth;
   ensureMonth(m);
   const lines = monthLines(m);
   const total = lines.reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
@@ -3914,7 +3876,7 @@ function viewBilling() {
     <p class="hint">Montants sans TVA (franchise en base). Sur tes factures : « TVA non applicable, art. 293 B du CGI ».</p>`;
   if (!lines.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>`; return h; }
   ids.forEach(pid => {
-    const ls = by[pid].sort((a, b) => (a.date || '').localeCompare(b.date || '')), p = S.pools[pid], isGuest = pid.startsWith('g:');
+    const ls = by[pid].sort((a, b) => (a.date || '').localeCompare(b.date || '')), isGuest = pid.startsWith('g:');
     const sum = ls.reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
     const inv = S.invoiced[`${pid}_${m}`], open = UI.openBill[pid];
     const np = ls.filter(l => l.kind === 'passage').length, npo = ls.filter(l => l.kind === 'ponctuel').length, npr = ls.filter(l => l.kind === 'produit').length;
@@ -3990,7 +3952,7 @@ async function exportArdoise() {
   catch (e) { if (!e || e.code !== 'declined') toast('Export impossible : ' + ((e && (e.message || e.code)) || 'erreur'), true); }
 }
 async function exportCsv() {
-  const m = UI.billMonth, st = settings();
+  const m = UI.billMonth;
   const nm = l => S.pools[l.poolId] ? S.pools[l.poolId].name : (l.guest ? l.guest.name : '');
   const lines = monthLines(m).sort((a, b) => nm(a).localeCompare(nm(b), 'fr') || (a.date || '').localeCompare(b.date || ''));
   const n2 = v => (+v || 0).toFixed(2).replace('.', ',');
@@ -4049,79 +4011,10 @@ function viewSettings() {
   </section>`;
 }
 async function saveSettings(patch) { const next = merge(settings(), patch); return run(db.doc('settings/main').set(strip(next)), 'Réglages enregistrés'); }
-function cloudCard() {
-  const c = Cloud.state();
-  let body;
-  if (!c.configured) body = `<p class="hint">Copie automatique de tes fiches, passages, besoins et factures dans ton propre espace Firebase, gratuit. Les photos restent dans ce téléphone et dans tes sauvegardes complètes.</p><div class="row-actions"><button class="btn sm primary" data-action="cloud" data-op="enable">Activer</button><button class="btn sm ghost" data-action="cloud" data-op="setup">Autre projet Firebase</button></div>`;
-  else if (c.phase === 'ready') body = `<dl class="facts"><div><dt>Compte</dt><dd>${esc(c.user.email || '')}</dd></div><div><dt>État</dt><dd>${c.dirty ? `${c.dirty} modification${c.dirty > 1 ? 's' : ''} en attente d’envoi` : 'À jour'}</dd></div><div><dt>Dernier envoi</dt><dd>${c.last ? new Date(c.last).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '–'}</dd></div><div><dt>Projet</dt><dd>${esc(c.project)}</dd></div></dl>${c.error ? `<p class="errors">${esc(c.error)}</p>` : ''}<div class="row-actions"><button class="btn sm" data-action="cloud" data-op="pushall">Tout renvoyer</button><button class="btn sm ghost" data-action="cloud" data-op="pull">Restaurer depuis le cloud</button><button class="btn sm ghost" data-action="cloud" data-op="signout">Se déconnecter</button></div>`;
-  else if (c.phase === 'signedout') body = `<p class="hint">Projet ${esc(c.project)} configuré. Connecte-toi pour activer la copie automatique.</p><div class="row-actions"><button class="btn sm primary" data-action="cloud" data-op="login">Se connecter</button>${Cloud.builtin() ? '' : '<button class="btn sm ghost danger" data-action="cloud" data-op="forget">Retirer la configuration</button>'}</div>`;
-  else if (c.phase === 'checking') body = `<p class="loading">Vérification du compte…</p>`;
-  else if (c.phase === 'error') body = `<p class="errors">${esc(c.error)}</p><div class="row-actions"><button class="btn sm" data-action="cloud" data-op="retry">Réessayer</button><button class="btn sm ghost" data-action="cloud" data-op="setup">Modifier la configuration</button><button class="btn sm ghost danger" data-action="cloud" data-op="forget">Retirer</button></div>`;
-  else body = `<p class="loading">Connexion au cloud…</p>`;
-  return `<section class="card"><div class="card-head"><h2>Sauvegarde cloud</h2></div>${body}</section>`;
-}
 async function cloudAction(b) {
-  const op = b.dataset.op;
-  if (op === 'setup') return openCloudSetup();
-  if (op === 'login') return openCloudLogin();
-  if (op === 'retry') { Cloud.start(); return; }
-  if (op === 'enable') { Cloud.enable(); setTimeout(openCloudLogin, 300); return; }
-  if (op === 'signout') { if (Cloud.builtin() && !armed(b, 'Confirmer : Tournée se verrouille')) return; await Cloud.signOut(); return; }
-  if (op === 'forget') { if (!armed(b, 'Confirmer')) return; Cloud.forget(); toast('Configuration cloud retirée (rien n’est effacé dans Firebase)'); return; }
-  if (op === 'pushall') { try { const n = await Cloud.pushAll(); toast(`${n} éléments envoyés au cloud`); } catch (e) { toast(Cloud.errFr(e), true); } return; }
-  if (op === 'pull') {
-    if (!armed(b, 'Remplacer les données du téléphone ?')) return;
-    try { const n = await Cloud.pullAll(); toast(`${n} éléments récupérés, rechargement…`); setTimeout(() => location.reload(), 900); } catch (e) { toast(Cloud.errFr(e), true); }
-  }
-}
-function openCloudSetup() {
-  const el = openSheet({
-    title: 'Sauvegarde cloud',
-    html: `<form class="form" id="cform" novalidate>
-      <ol class="steps">
-        <li>Sur <b>console.firebase.google.com</b>, avec ton compte Google : <b>Créer un projet</b> (nom : tournee ; Google Analytics inutile).</li>
-        <li>Menu <b>Firestore Database</b> › <b>Créer une base de données</b> › emplacement <b>europe-west9 (Paris)</b> › mode production. Onglet <b>Règles</b> : remplace tout par les règles ci-dessous, puis <b>Publier</b>.</li>
-        <li>Menu <b>Authentication</b> › <b>Commencer</b> › <b>Adresse e-mail/Mot de passe</b> › Activer.</li>
-        <li>⚙ <b>Paramètres du projet</b> › <b>Vos applications</b> › icône Web <b>&lt;/&gt;</b> › nom « Tournée » (sans Hosting). Copie le bloc <b>firebaseConfig</b>.</li>
-        <li>Colle-le ci-dessous, enregistre, puis crée ton compte.</li>
-      </ol>
-      <div class="f"><span>Règles Firestore</span><pre class="code">${esc(CLOUD_RULES)}</pre><button type="button" class="btn sm" data-v="copy-rules" style="justify-self:start">Copier les règles</button></div>
-      <label class="f" data-req="cfg"><span>Configuration Firebase</span><textarea name="cfg" rows="8" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;…&quot;, … };"></textarea><small>Ces identifiants ne sont pas secrets : ce sont les règles et ton mot de passe qui protègent les données.</small></label>
-    </form>`,
-    foot: `<button class="btn primary" data-v="save">Enregistrer</button>`
-  });
-  const f = $('#cform', el);
-  el.addEventListener('click', e => {
-    const b = e.target.closest('[data-v]'); if (!b) return;
-    if (b.dataset.v === 'copy-rules') { copy(CLOUD_RULES); return; }
-    if (b.dataset.v !== 'save') return;
-    if (!Cloud.configure(f.elements.cfg.value)) { f.querySelector('[data-req="cfg"]').classList.add('missing'); toast('Bloc firebaseConfig non reconnu : il faut au moins apiKey, projectId et appId.', true); return; }
-    closeSheet(); toast('Configuration enregistrée'); setTimeout(openCloudLogin, 350);
-  });
-}
-function openCloudLogin() {
-  const el = openSheet({
-    title: 'Compte cloud',
-    html: `<form class="form" id="lform" novalidate>
-      <label class="f"><span>E-mail</span><input name="email" type="email" autocomplete="username" inputmode="email"></label>
-      <label class="f"><span>Mot de passe</span><input name="pw" type="password" autocomplete="current-password"><small>6 caractères minimum. Garde-le : il protège tes données.</small></label>
-      <div class="row-actions"><button type="button" class="btn sm ghost" data-v="signup">Créer le compte</button><button type="button" class="btn sm ghost" data-v="reset">Mot de passe oublié</button></div>
-      <div id="lerr" class="errors" hidden></div>
-    </form>`,
-    foot: `<button class="btn primary" data-v="signin">Se connecter</button>`
-  });
-  const f = $('#lform', el), err = m => { const b = $('#lerr', el); b.hidden = !m; b.textContent = m || ''; };
-  el.addEventListener('click', async e => {
-    const b = e.target.closest('[data-v]'); if (!b) return;
-    const email = f.elements.email.value.trim(), pw = f.elements.pw.value;
-    try {
-      err('');
-      if (b.dataset.v === 'reset') { if (!email) return err('Indique ton e-mail.'); await Cloud.reset(email); toast('E-mail de réinitialisation envoyé'); return; }
-      b.disabled = true;
-      if (b.dataset.v === 'signup') { await Cloud.signUp(email, pw); closeSheet(); const n = await Cloud.pushAll(); toast(`Compte créé · ${n} éléments en cours d’envoi`); }
-      else if (b.dataset.v === 'signin') { await Cloud.signIn(email, pw); closeSheet(); toast('Connecté · copie automatique activée'); }
-    } catch (x) { err(Cloud.errFr(x)); } finally { b.disabled = false; }
-  });
+  if (b.dataset.op !== 'signout') return;
+  if (Cloud.builtin() && !armed(b, 'Confirmer : Tournée se verrouille')) return;
+  await Cloud.signOut();
 }
 function openSettings(sec) {
   const st = settings(), th = st.th;
@@ -4362,6 +4255,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
 }
 $('#update').addEventListener('click', () => location.reload());
+// Tests automatiques : accès aux internes, seulement si la page de test l'a demandé avant le chargement
+if (typeof window.__tourneeTest === 'function') window.__tourneeTest({ S, UI, Cloud, LocalDB, render, schedule, settings, scheduleFor, dayStartFor, setDayStart, today, openQuote, openQuoteReady, quotePdf, quoteMessage, quotePeriod, freqFromSchedule, normClientName, macOrg, macQuotes, quoteFiles });
 })();
 </script>
 </body>

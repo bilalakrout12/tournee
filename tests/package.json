@@ -1,0 +1,17 @@
+{
+  "name": "tournee-tests",
+  "private": true,
+  "type": "module",
+  "description": "Tests automatiques de Tournée (iPhone, Mac, connecteur). Lancés par l'action « Qualité ».",
+  "scripts": {
+    "lint": "node lint.mjs",
+    "test:unit": "node --experimental-strip-types --no-warnings --test \"unit/*.test.mjs\"",
+    "test:cloud": "node --import ./support/register-sockets.mjs --test \"cloud/*.test.mjs\"",
+    "test:e2e": "node --test --test-concurrency=1 \"e2e/*.test.mjs\"",
+    "test": "npm run lint && npm run test:unit && npm run test:cloud && npm run test:e2e"
+  },
+  "devDependencies": {
+    "eslint": "10.1.0",
+    "playwright": "1.63.0"
+  }
+}

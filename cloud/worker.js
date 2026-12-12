@@ -1,4 +1,5 @@
 import { connect } from 'cloudflare:sockets';
+import { MONTHS_FR, monthIdx, makePeriod, quotePeriod, normClientName } from './shared.js';
 // Tournée — connecteur pour Claude (serveur MCP sur Cloudflare Workers)
 // Permet de créer un devis en une phrase, Mac éteint : lit les réglages copiés par Tournée Mac
 // (users/<uid>/mac/*), crée le devis dans users/<uid>/quotes (repris ensuite par le Mac, même
@@ -80,17 +81,6 @@ const PdfDoc = (() => {
 })();
 
 const QUOTE_FREQ = { weekly: '1 fois par semaine', biweekly: '1 fois toutes les 2 semaines', monthly: '1 fois par mois', custom: 'Autre (texte libre)…' };
-const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-// Périodes des devis d’entretien : mois seuls, l’année est ignorée (le devis vaut chaque année).
-// Stockées « AAAA-MM » (2000, ou 2001 pour une fin qui passe le 1er janvier) pour rester compatibles.
-const monthIdx = v => { const m = /^(?:\d{4}-)?(\d{1,2})$/.exec(String(v ?? '').trim().slice(0, 7)); if (!m) return null; const i = +m[1] - 1; return i >= 0 && i <= 11 ? i : null; };
-const makePeriod = (a, b = a) => { const mm = m => String(m + 1).padStart(2, '0'); return ['2000-' + mm(a), (b < a ? '2001-' : '2000-') + mm(b)]; };
-function periodMonths(p) { const a = monthIdx(p && p[0]); if (a == null) return []; const b = monthIdx(p[1]) ?? a, out = [a]; for (let m = a; m !== b;) out.push(m = (m + 1) % 12); return out; }
-function quotePeriod(p) {
-  const a = monthIdx(p && p[0]); if (a == null) return '';
-  const b = monthIdx(p[1]) ?? a, an = MONTHS_FR[a], from = w => (/^[aeiouyéèêàâîôû]/i.test(w) ? `D'${w}` : `De ${w}`);
-  return a === b ? an[0].toUpperCase() + an.slice(1) : `${from(an)} à ${MONTHS_FR[b]}`;
-}
 const quoteFreq = r => r.frequency === 'custom' ? (r.custom || '').trim() : (QUOTE_FREQ[r.frequency] || '');
 const quoteItems = t => String(t || '').split('\n').map(s => s.replace(/^\s*[-•·*–]\s*/, '').trim()).filter(Boolean);
 const DAYS_FR = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -205,44 +195,6 @@ function quoteMessage(q, org) {
 }
 
 
-// Noms de clients au format « M. NOM Prénom » (civilité à part si le support la gère)
-const NAME_CIV = [
-  [/^(?:m(?:onsieur)?|mr)\.?\s*(?:et|&|and|\+)\s*(?:mme|madame|mrs|ms)\.?(?:\s+|$)/i, 'M. et Mme'],
-  [/^(?:mme|madame|mrs|ms)\.?(?:\s+|$)/i, 'Mme'],
-  [/^(?:mlle|mademoiselle|miss)\.?(?:\s+|$)/i, 'Mlle'],
-  [/^(?:monsieur|mr|m)\.?(?:\s+|$)/i, 'M.'],
-];
-const NAME_ORG = /\b(sas|sasu|sarl|sci|sa|eurl|snc|scp|ltd|gmbh|bv|inc|succession|indivision|soci[ée]t[ée]|syndic|copropri[ée]t[ée]|r[ée]sidence|h[ôo]tel|camping|association|mairie|domaine|villa|mas|bastide|ch[âa]teau|golf|club|agence|conciergerie|test)\b/i;
-function civOf(s) {
-  const t = String(s || '').trim().replace(/\s+/g, ' ');
-  for (const [re, c] of NAME_CIV) { const m = t.match(re); if (m && (m[0].length === t.length || /\s$/.test(m[0]))) return { civ: c, rest: t.slice(m[0].length).trim() }; }
-  return { civ: '', rest: t };
-}
-const capWord = w => /^(&|et|and|\+)$/i.test(w) ? (w.toLowerCase() === 'and' ? '&' : w.toLowerCase()) : w.split(/([-'’])/).map(p => /^[-'’]$/.test(p) || !p ? p : p.charAt(0).toLocaleUpperCase('fr-FR') + p.slice(1).toLocaleLowerCase('fr-FR')).join('');
-const isUpperWord = w => /\p{L}{2,}/u.test(w) && w === w.toLocaleUpperCase('fr-FR');
-/** → { civility, name, full, ambiguous, org } ; civility existante utilisée si le nom n'en contient pas */
-function normClientName(rawName, rawCiv) {
-  const c1 = civOf(rawName), c0 = civOf((rawCiv || '') + ' ');
-  const civility = c1.civ || c0.civ || '';
-  let rest = c1.rest.replace(/\s*,\s*/g, ' ').trim();
-  if (!rest) return { civility, name: '', full: civility, ambiguous: true, org: false };
-  if (NAME_ORG.test(rest)) { const name = rest; return { civility: '', name, full: name, ambiguous: false, org: true }; }
-  const words = rest.split(' ');
-  let fam = [], first = [], ambiguous = false;
-  const up = words.map(isUpperWord);
-  if (up.some(Boolean)) {
-    // Mots en capitales = nom de famille (où qu'ils soient), le reste = prénom(s)
-    words.forEach((w, i) => (up[i] && !/^(&|ET)$/.test(w) ? fam : first).push(w));
-    if (!fam.length) { fam = [words[0]]; first = words.slice(1); }
-  } else if (words.length === 1) {
-    fam = words;
-  } else {
-    // Rien en capitales : on suppose « Prénom Nom » (à vérifier)
-    fam = [words[words.length - 1]]; first = words.slice(0, -1); ambiguous = true;
-  }
-  const name = [fam.map(w => w.toLocaleUpperCase('fr-FR')).join(' '), first.map(capWord).join(' ')].filter(Boolean).join(' ');
-  return { civility, name, full: [civility, name].filter(Boolean).join(' '), ambiguous, org: false };
-}
 
 // ---------- Logo : JPEG préparé par le Mac (mac/org.logoJpeg) ----------
 const b64bytes = b64 => { const bin = atob(b64), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
@@ -644,7 +596,7 @@ async function safeEq(a, b) {
 // ---------- Temps de trajet réels (TomTom, trafic en direct et prévu) pour l'appli iPhone ----------
 // POST /route  Authorization: Bearer <jeton Firebase de l'utilisateur>  { legs: [{ a: [lat, lng], b: [lat, lng], at: ISO | null }] }
 const APP_ORIGINS = ['https://bilalakrout12.github.io', 'tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost'];
-const cors = (req, _who) => { const o = req.headers.get('origin') || ''; return APP_ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) ? { 'Access-Control-Allow-Origin': o, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' } : {}; };
+const cors = req => { const o = req.headers.get('origin') || ''; return APP_ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) ? { 'Access-Control-Allow-Origin': o, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' } : {}; };
 const idCache = new Map(), legCache = new Map();
 async function appUser(env, idToken) {
   if (!idToken) return null;
@@ -703,8 +655,9 @@ async function routeApi(req, env) {
 }
 
 
-// ---------- Envoi d'e-mails par Gmail (SMTP 465, TLS) ----------
-// Serveur SMTP2GO (celui que Gmail utilise déjà pour contact@). Secrets : SMTP_USER, SMTP_PASS (utilisateur SMTP2GO). Variables : SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_NAME.
+// ---------- Envoi d'e-mails (SMTP avec TLS direct, port 465) ----------
+// Serveur SMTP2GO, celui que Gmail utilise déjà pour contact@.
+// Secrets : SMTP_USER, SMTP_PASS. Variables : SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_NAME, SMTP_BCC (copie).
 const b64 = s => btoa(unescape(encodeURIComponent(s)));
 const hdr = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`;
 const wrap76 = s => s.replace(/.{1,76}/g, m => m + '\r\n');
@@ -779,7 +732,7 @@ async function sendMail(env, { to, cc, subject, text, attachments, from }) {
   }
 }
 async function sendApi(req, env) {
-  const h = cors(req, 'mac');
+  const h = cors(req);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
   if (req.method !== 'POST') return new Response('POST attendu', { status: 405, headers: h });
   const uid = await appUser(env, (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
@@ -845,7 +798,7 @@ async function oauth(req, env, url) {
     if (params.response_type !== 'code' || params.code_challenge_method !== 'S256' || !params.code_challenge) return new Response('Requête OAuth invalide (PKCE S256 requis).', { status: 400 });
     if (req.method !== 'POST') return loginPage(params);
     const email = src.get('email') || '', password = src.get('password') || '';
-    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: false }) });
+    const r = await fetch(`${env.IDT_URL || 'https://identitytoolkit.googleapis.com'}/v1/accounts:signInWithPassword?key=${API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: false }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.localId) return loginPage(params, 'E-mail ou mot de passe incorrect.');
     if (j.localId !== env.USER_UID) return loginPage(params, 'Ce compte n’a pas accès à ce connecteur.');

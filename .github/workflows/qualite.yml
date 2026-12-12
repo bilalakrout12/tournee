@@ -1,0 +1,77 @@
+name: Qualité
+# Contrôles à chaque modification : lint et tests de l'appli iPhone et du connecteur,
+# vérification TypeScript, lint et tests du code Rust de Tournée Mac.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: qualite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iphone-et-connecteur:
+    name: iPhone et connecteur
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Outils de test
+        run: npm install --no-audit --no-fund
+      - name: Navigateur de test
+        run: npx playwright install --with-deps chromium
+      - name: Lint (index.html, sw.js, cloud/)
+        run: npm run lint
+      - name: Tests unitaires (calculs, règles partagées)
+        run: npm run test:unit
+      - name: Tests du connecteur
+        run: npm run test:cloud
+      - name: Tests de bout en bout (appli iPhone)
+        run: npm run test:e2e
+
+  mac:
+    name: Tournée Mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dépendances
+        run: pnpm install --no-frozen-lockfile
+      - name: Vérification TypeScript
+        run: pnpm type-check
+      - name: Lint (oxlint)
+        run: pnpm exec oxlint --deny-warnings src/
+      - name: Bibliothèques système pour Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: mac/src-tauri
+      - name: Lint Rust (clippy)
+        working-directory: mac/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests Rust
+        working-directory: mac/src-tauri
+        run: cargo test
