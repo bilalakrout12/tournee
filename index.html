@@ -287,6 +287,10 @@ input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(-
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
 .check{display:flex;align-items:center;gap:10px;font-weight:400;cursor:pointer;min-height:32px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.dstart{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:14px;color:var(--muted)}
+.dstart span{font-weight:600}.dstart i{font-style:normal;font-weight:600;color:var(--warn);font-size:12px}
+.dstart input{font:inherit;font-weight:700;font-variant-numeric:tabular-nums;color:var(--fg);background:var(--fill);border:0;border-radius:10px;padding:6px 10px;min-height:36px}
+.tseg .jam{color:var(--warn);font-weight:600}.tseg .est{color:var(--faint)}
 .qsched{display:grid;gap:8px;padding:10px 12px;background:var(--surface);border-radius:12px}
 .qsched-f{display:flex;align-items:flex-end;gap:6px}
 .qsched input,.qsched select{background:var(--bg)}
@@ -694,21 +698,25 @@ window.L = (() => {
   function km(a, b) { const R = 6371, r = x => x * Math.PI / 180; const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng); const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
   function travel(a, b, date, st) { if (!a || !b) return null; const d = km(a, b) * (+st.detour || 1.3); const v = isPeak(date, st) ? +st.speedPeak : +st.speedOff; return { km: d, min: d / (v || 30) * 60 }; }
   const toMin = t => { const [h, m] = String(t || '08:00').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
-  function schedule(items, st, date) {
-    let t = toMin(st.startTime), pos = st.startGps || null, kmT = 0, drive = 0, work = 0, unknown = 0;
+  // opts : start (« HH:MM »), nowMin (aujourd’hui : on ne part jamais avant maintenant), leg(a, b, départ en min) → trajet réel ou null
+  function schedule(items, st, date, opts = {}) {
+    let t = toMin(opts.start || st.startTime), pos = st.startGps || null, kmT = 0, drive = 0, work = 0, unknown = 0, real = 0, legs = 0, delay = 0;
     const rows = [];
     items.forEach(it => {
-      const tr = pos && it.gps ? travel(pos, it.gps, date, st) : null;
+      if (opts.nowMin != null && !it.done && t < opts.nowMin) t = opts.nowMin;
+      const live = pos && it.gps && opts.leg ? opts.leg(pos, it.gps, t) : null;
+      const tr = live || (pos && it.gps ? travel(pos, it.gps, date, st) : null);
       if (!it.gps) unknown++;
       const tmin = tr ? tr.min + (+st.stopOverhead || 0) : 0;
-      if (tr) { kmT += tr.km; drive += tmin; }
+      if (tr) { kmT += tr.km; drive += tmin; legs++; if (live) { real++; delay += live.delay || 0; } }
       const arrive = t + tmin, d = +it.duration || 40;
-      rows.push({ id: it.id, travel: tr ? tmin : null, km: tr ? tr.km : null, arrive, duration: d, leave: arrive + d });
+      rows.push({ id: it.id, travel: tr ? tmin : null, km: tr ? tr.km : null, arrive, duration: d, leave: arrive + d, live: !!live, delay: live ? live.delay || 0 : 0, depart: t });
       t = arrive + d; work += d; if (it.gps) pos = it.gps;
     });
-    const back = pos && st.startGps && items.length ? travel(pos, st.startGps, date, st) : null;
+    let back = null;
+    if (pos && st.startGps && items.length) { back = (opts.leg && opts.leg(pos, st.startGps, t)) || travel(pos, st.startGps, date, st); }
     if (back) { kmT += back.km; drive += back.min; }
-    return { rows, km: kmT, drive, work, end: t, endHome: t + (back ? back.min : 0), unknown };
+    return { rows, km: kmT, drive, work, end: t, endHome: t + (back ? back.min : 0), unknown, real: legs > 0 && real === legs, partReal: real > 0, delay };
   }
   function bestOrder(pts, start, roundTrip = true) {
     const n = pts.length;
@@ -1098,7 +1106,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.17.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1338,7 +1346,8 @@ const Cloud = (() => {
     const c = (e && e.code) || '';
     return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'auth/credential-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'permission-denied': 'Accès refusé par le serveur.', 'unavailable': 'Serveur injoignable : vérifie ta connexion.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/admin-restricted-operation': 'Les inscriptions sont fermées pour le moment.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
   }
-  return { start, load, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, fetchAll, release, checkMember, join, signInAnon, linkEmail, setMemberEmail, queuePhoto, fetchPhoto, invites, addInvite, delInvite, revoke, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
+  async function idToken() { try { const u = au && au.currentUser; return u ? await u.getIdToken() : null; } catch { return null; } }
+  return { idToken, start, load, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, fetchAll, release, checkMember, join, signInAnon, linkEmail, setMemberEmail, queuePhoto, fetchPhoto, invites, addInvite, delInvite, revoke, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
 })();
 
 /* ---------- Accès : compte obligatoire, code d'invitation (projet Firebase intégré) ----------
@@ -1916,6 +1925,10 @@ function filterQuotesInPlace() {
   $$('#view .qitem').forEach(b => { const ok = !q || (b.dataset.text || '').includes(q); b.hidden = !ok; if (ok) n++; });
   const none = $('#q-none'); if (none) none.hidden = n > 0 || !$$('#view .qitem').length;
 }
+$('#view').addEventListener('change', e => {
+  const x = e.target.closest && e.target.closest('[data-dstart]'); if (!x) return;
+  const date = x.dataset.dstart, v = x.value; x.blur(); setDayStart(date, v);
+});
 $('#view').addEventListener('input', e => { if (e.target.id !== 'q-search') return; UI.quoteSearch = e.target.value; filterQuotesInPlace(); });
 
 function setTab(t) { if (!TABS[t]) t = 'planning'; UI.tab = t; if (t !== 'piscines') UI.poolId = null; try { if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t); } catch { } render(); window.scrollTo(0, 0); }
@@ -1933,10 +1946,70 @@ function valueChips(v) {
   return `<span class="chips">${c('ph', 'pH', v.ph, 1, '', swatch(PH_SCALE, v.ph))}${c('cl', 'Cl', v.cl, 1, '', swatch(DPD_SCALE, v.cl))}${c('tac', 'TAC', v.tac, 0)}${c('cya', 'Stab', v.cya, 0)}${v.redox != null ? c('redox', 'Redox', v.redox, 0, 'mV') : ''}</span>`;
 }
 
+
+/* ========== TRAJETS RÉELS (TomTom via le serveur Tournée) ==========
+   Chaque trajet est demandé pour son heure de départ (créneau de 15 min) : trafic en direct pour les
+   départs imminents, trafic prévu pour les autres. Cache local ; repli sur l’estimation hors ligne. */
+const Route = (() => {
+  const API = 'https://tournee-connecteur.bilalakrout12.workers.dev/route', K = 'tournee-routes';
+  let mem = {}; try { mem = JSON.parse(localStorage.getItem(K) || '{}'); } catch { mem = {}; }
+  let off = 0, queue = new Map(), timer = null, busy = false, lastErr = '';
+  const save = () => { try { const keys = Object.keys(mem); if (keys.length > 600) keys.sort((a, b) => mem[a].t - mem[b].t).slice(0, keys.length - 500).forEach(k => delete mem[k]); localStorage.setItem(K, JSON.stringify(mem)); } catch { } };
+  const pt = g => `${(+g.lat).toFixed(5)},${(+g.lng).toFixed(5)}`;
+  function get(a, b, date, depMin0) {
+    if (!a || !b || date < today() || !Number.isFinite(depMin0)) return null;
+    const depMin = Math.min(1439, Math.max(0, Math.round(depMin0)));
+    const isToday = date === today(), n = new Date(), nowMin = n.getHours() * 60 + n.getMinutes();
+    const live = isToday && depMin <= nowMin + 10;
+    const slot = live ? 'now' : `${date}T${String(Math.floor(depMin / 15) * 15)}`;
+    const key = `${pt(a)}>${pt(b)}@${slot}`, e = mem[key];
+    const ttl = live ? 5 * 60e3 : isToday ? 30 * 60e3 : 6 * 3600e3;
+    if (!e || Date.now() - e.t > ttl) {
+      if (Date.now() > off && !queue.has(key)) {
+        const at = live ? null : new Date(`${date}T${String(Math.floor(depMin / 60)).padStart(2, '0')}:${String(depMin % 60).padStart(2, '0')}:00`).toISOString();
+        queue.set(key, { a: [+a.lat, +a.lng], b: [+b.lat, +b.lng], at }); clearTimeout(timer); timer = setTimeout(flush, 250);
+      }
+    }
+    return e && Date.now() - e.t < 12 * 3600e3 ? e.v : null;
+  }
+  async function flush() {
+    if (busy || !queue.size) return; busy = true;
+    const batch = [...queue.entries()].slice(0, 40); batch.forEach(([k]) => queue.delete(k));
+    try {
+      const tok = await Cloud.idToken();
+      if (!tok) throw Object.assign(new Error('non connecté'), { soft: true });
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ legs: batch.map(([, v]) => v) }) });
+      if (r.status === 501) { off = Date.now() + 3600e3; lastErr = 'Trafic réel non activé (clé TomTom absente sur le serveur)'; throw Object.assign(new Error(lastErr), { soft: true }); }
+      if (!r.ok) throw new Error('serveur ' + r.status);
+      const j = await r.json(); let got = 0;
+      batch.forEach(([k], i) => { const v = j.legs && j.legs[i]; if (v && !v.error && Number.isFinite(v.min)) { mem[k] = { v: { min: v.min, km: v.km, delay: v.delay || 0 }, t: Date.now() }; got++; } });
+      lastErr = ''; save(); if (got) schedule();
+    } catch (e) { if (!e.soft) { off = Date.now() + 2 * 60e3; lastErr = 'Trafic réel indisponible pour le moment'; } }
+    busy = false; if (queue.size) setTimeout(flush, 300);
+  }
+  return { get, status: () => lastErr };
+})();
+function dayStartFor(date) {
+  const st = settings(), set = (st.dayStart || {})[date] || st.startTime || '09:00';
+  if (date !== today()) return { time: set, now: false, set };
+  const n = new Date(), nowMin = n.getHours() * 60 + n.getMinutes();
+  return nowMin > L.toMin(set) ? { time: `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`, now: true, set } : { time: set, now: false, set };
+}
+async function setDayStart(date, value) {
+  if (!/^\d{2}:\d{2}$/.test(value || '')) return;
+  const st = settings(), keep = {}, lim = L.addDays(today(), -30);
+  Object.entries(st.dayStart || {}).forEach(([d, v]) => { if (d >= lim) keep[d] = v; });
+  keep[date] = value;
+  // La dernière heure choisie devient celle des jours suivants sans heure propre
+  await run(db.doc('settings/main').set(strip(merge(st, { dayStart: keep, startTime: value }))), `Départ du ${dayLabel(date, true)} : ${value.replace(':', ' h ')}`);
+}
+
 /* ========== PLANNING ========== */
 function scheduleFor(date) {
   const st = settings(), list = dayStops(date);
-  const sch = L.schedule(list.map(s => { const p = S.pools[s.poolId]; return { id: s.id, gps: p && p.gps || null, duration: s.duration || (p && p.duration) || 40 }; }), st, date);
+  const ds = dayStartFor(date), n = new Date();
+  const sch = L.schedule(list.map(s => { const p = S.pools[s.poolId]; return { id: s.id, gps: p && p.gps || null, duration: s.duration || (p && p.duration) || 40, done: s.status === 'fait' }; }), st, date,
+    { start: ds.set, nowMin: date === today() ? n.getHours() * 60 + n.getMinutes() : null, leg: (a, b, dep) => Route.get(a, b, date, dep) });
   return { list, sch };
 }
 function mapsUrl(list) {
@@ -1986,7 +2059,7 @@ function dayBlock(date, compact) {
   const done = list.filter(s => s.status === 'fait').length;
   const maps = list.length ? mapsUrl(list) : '';
   const stats = list.length
-    ? `${list.length} passage${list.length > 1 ? 's' : ''}${done ? ` · ${done} fait${done > 1 ? 's' : ''}` : ''} · fin ${hmS(sch.endHome)}${sch.km > 0 ? ` · ${dur(sch.drive)} de route` : ''}${sch.unknown ? ` · <span style="color:var(--warn)">${sch.unknown} sans GPS</span>` : ''}`
+    ? `${list.length} passage${list.length > 1 ? 's' : ''}${done ? ` · ${done} fait${done > 1 ? 's' : ''}` : ''} · fin ${hmS(sch.endHome)}${sch.km > 0 ? ` · ${dur(sch.drive)} de route${sch.real ? ' (trafic réel)' : sch.partReal ? ' (trafic réel en partie)' : date >= today() ? ' (estimée)' : ''}` : ''}${sch.delay >= 5 ? ` · <span style="color:var(--warn)">+${Math.round(sch.delay)} min de bouchons</span>` : ''}${sch.unknown ? ` · <span style="color:var(--warn)">${sch.unknown} sans GPS</span>` : ''}`
     : 'aucun passage';
   const agg = { buy: {}, bring: {} };
   if (date >= today()) list.filter(s => s.status !== 'fait').forEach(s => {
@@ -1996,7 +2069,9 @@ function dayBlock(date, compact) {
   });
   const aggTxt = o => Object.values(o).map(x => `${esc(x.name)} : ${nf(x.qty, 2)} × ${esc(x.unit || 'unité')}`).join(' · ');
   const needsBox = (Object.keys(agg.buy).length || Object.keys(agg.bring).length) ? `<div class="dayneeds">${Object.keys(agg.buy).length ? `<p class="dn buy"><b>À acheter avant la tournée</b> ${aggTxt(agg.buy)}</p>` : ''}${Object.keys(agg.bring).length ? `<p class="dn bring"><b>À charger dans le camion</b> ${aggTxt(agg.bring)}</p>` : ''}</div>` : '';
-  const head = `<header class="dayline"><p><b>${compact ? dayLabel(date, false) : DOW_LONG[L.dow(date)]}</b>${compact && date === today() ? ' · aujourd’hui' : ''} · ${stats}</p>
+  const ds = dayStartFor(date);
+  const startCtl = list.length && date >= today() ? `<label class="dstart" title="${ds.now ? 'Heure de départ passée : départ maintenant' : 'Heure de départ du jour'}"><span>Départ${ds.now ? ' <i>maintenant</i>' : ''}</span><input type="time" data-dstart="${date}" value="${ds.time}" aria-label="Heure de départ du ${dayLabel(date, true)}"></label>` : '';
+  const head = `<header class="dayline">${startCtl}<p><b>${compact ? dayLabel(date, false) : DOW_LONG[L.dow(date)]}</b>${compact && date === today() ? ' · aujourd’hui' : ''} · ${stats}</p>
     <div class="dayact">${list.length > 1 ? `<button class="btn sm ghost" data-action="optimize" data-date="${date}">Optimiser</button>` : ''}${maps ? `<a class="btn sm ghost" href="${esc(maps)}" target="_blank" rel="noopener" title="Tournée complète dans Google Maps (Plans n’accepte pas plusieurs étapes par lien)">Itinéraire</a>` : ''}${compact ? `<button class="btn sm" data-action="add-stop" data-date="${date}">+ Ajouter</button>` : '<button class="btn sm ghost" data-action="fill-week">Remplir la semaine</button>'}</div></header>`;
   const body = list.length ? agendaHtml(date, list, sch)
     : `<div class="daylist" data-date="${date}"><div class="empty"><p>Aucun passage ce jour-là.</p>${compact ? '' : `<button class="btn sm" data-action="add-stop" data-date="${date}">Ajouter un rendez-vous</button>`}</div></div>`;
@@ -2033,7 +2108,7 @@ function agendaHtml(date, list, sch) {
   const car = ICON.car, pos = x => `top:${px(x.y + 1)};height:${px(x.h - 2)}`;
   const items = all.map(x => {
     if (x.kind === 'stop') return stopBlock(x.s, x.r, x.y, x.h);
-    if (x.kind === 'travel') return `<div class="tseg" data-date="${date}" data-next="${x.s.id}" style="${pos(x)}">${car}<span>${x.first ? 'Départ · ' : ''}${dur(x.r.travel)} · ${nf(x.r.km, 1)} km</span>${x.plans ? `<a href="${esc(x.plans)}" target="_blank" rel="noopener">Plans</a>` : ''}</div>`;
+    if (x.kind === 'travel') return `<div class="tseg" data-date="${date}" data-next="${x.s.id}" style="${pos(x)}">${car}<span>${x.first ? 'Départ · ' : ''}${dur(x.r.travel)} · ${nf(x.r.km, 1)} km${x.r.delay >= 3 ? ` · <b class="jam">+${Math.round(x.r.delay)} min de trafic</b>` : ''}${x.r.live || x.r.km == null ? '' : ' <small class="est">≈</small>'}</span>${x.plans ? `<a href="${esc(x.plans)}" target="_blank" rel="noopener">Plans</a>` : ''}</div>`;
     if (x.kind === 'unknown') return `<div class="tseg warn" data-date="${date}" data-next="${x.s.id}" style="${pos(x)}">${car}<span>${x.nogps ? 'Trajet inconnu : pas de GPS sur la fiche' : 'Trajet non estimé'}</span>${x.plans ? `<a href="${esc(x.plans)}" target="_blank" rel="noopener">Plans</a>` : ''}</div>`;
     if (x.kind === 'back') return `<div class="tseg" style="${pos(x)}">${car}<span>Retour · ${dur(x.to - x.from)}</span></div>`;
     return '';
@@ -3892,11 +3967,11 @@ function viewSettings() {
   </section>
   <div class="fiche-grid">
     <section class="card"><div class="card-head"><h2>Tournée</h2><button class="btn sm ghost" data-action="edit-settings" data-sec="tour">Modifier</button></div><dl class="facts">
-      ${fact('Point de départ', esc(st.startAddress) || (st.startGps ? '' : '<span style="color:var(--warn)">à renseigner</span>'))}${fact('GPS du départ', st.startGps ? esc(gpsText(st.startGps)) : '<span style="color:var(--warn)">à renseigner</span>')}${fact('Heure de départ', esc(st.startTime))}${fact('Jours de tournée', (st.workDays || []).map(d => DOW[d]).join(', '))}
+      ${fact('Point de départ', esc(st.startAddress) || (st.startGps ? '' : '<span style="color:var(--warn)">à renseigner</span>'))}${fact('GPS du départ', st.startGps ? esc(gpsText(st.startGps)) : '<span style="color:var(--warn)">à renseigner</span>')}${fact('Heure de départ', 'à choisir en haut de chaque journée')}${fact('Jours de tournée', (st.workDays || []).map(d => DOW[d]).join(', '))}
     </dl></section>
     <section class="card"><div class="card-head"><h2>Estimation des trajets</h2><button class="btn sm ghost" data-action="edit-settings" data-sec="road">Modifier</button></div><dl class="facts">
       ${fact('Circulation chargée', (st.peakMonths || []).map(mn).join(', ') || 'aucun mois')}${fact('Vitesse moyenne', `${nf(st.speedOff, 0)} km/h, ${nf(st.speedPeak, 0)} km/h en période chargée`)}${fact('Détour route / vol d’oiseau', '× ' + nf(st.detour, 2))}${fact('Temps fixe par arrêt', st.stopOverhead + ' min')}
-    </dl><p class="hint">Estimation hors trafic réel : distance à vol d’oiseau × détour, à la vitesse moyenne du mois. Chaque trajet du planning a un lien « Plans » qui ouvre l’itinéraire avec le trafic en direct.</p></section>
+    </dl><p class="hint">Les temps de trajet viennent du trafic réel (TomTom) : en direct pour les départs imminents, trafic prévu à l’heure du départ pour les autres. Ces réglages ne servent que hors connexion ou si le trafic réel est indisponible (temps marqués ≈).${Route.status() ? ` <b style="color:var(--warn)">${esc(Route.status())}.</b>` : ''}</p></section>
     <section class="card"><div class="card-head"><h2>Seuils des constantes</h2><button class="btn sm ghost" data-action="edit-settings" data-sec="th">Modifier</button></div><dl class="facts">
       ${fact('pH', rg('ph', 1) + ` · cible ${nf(th.ph.target, 1)}`)}${fact('Chlore libre (ppm)', rg('cl', 1))}${fact('TAC (ppm)', rg('tac', 0) + ` · cible ${th.tac.target}`)}${fact('Stabilisant (ppm)', rg('cya', 0) + ` · cible ${th.cya.target}`)}${fact('Redox (mV)', rg('redox', 0))}${fact('Sel (g/L)', rg('sel', 1) + ` · cible ${nf(th.sel.target, 1)}`)}
     </dl></section>
@@ -4000,7 +4075,6 @@ function openSettings(sec) {
     title = 'Tournée';
     html = `<label class="f"><span>Adresse de départ</span><input name="startAddress" value="${esc(st.startAddress)}"></label>
       <label class="f" data-req="gps"><span>GPS du départ</span><input name="startGps" value="${esc(gpsText(st.startGps))}" placeholder="43.27268, 6.58012"><small>Point d’où partent et où reviennent tes tournées. Dans Plans : appui long sur le lieu, puis copie les coordonnées.</small></label>
-      <label class="f"><span>Heure de départ</span><input type="time" name="startTime" value="${esc(st.startTime)}"></label>
       <div class="f"><span>Jours de tournée</span><div class="daypick">${[1, 2, 3, 4, 5, 6, 7].map(d => `<label><input type="checkbox" name="workDays" value="${d}" ${(st.workDays || []).map(Number).includes(d) ? 'checked' : ''}><span>${DOW[d]}</span></label>`).join('')}</div></div>`;
   } else if (sec === 'road') {
     title = 'Estimation des trajets';
@@ -4035,7 +4109,7 @@ function openSettings(sec) {
     if (sec === 'tour') {
       const raw = f.elements.startGps.value.trim(), g = L.parseGps(raw);
       if (raw && !g) err = 'Coordonnées GPS non reconnues. Exemple : 43.27268, 6.58012';
-      patch = { startAddress: f.elements.startAddress.value.trim(), startGps: g || null, startTime: f.elements.startTime.value || '08:00', workDays: $$('[name="workDays"]:checked', f).map(i => +i.value) };
+      patch = { startAddress: f.elements.startAddress.value.trim(), startGps: g || null, workDays: $$('[name="workDays"]:checked', f).map(i => +i.value) };
     } else if (sec === 'road') {
       patch = { peakMonths: $$('[name="peak"]:checked', f).map(i => +i.value), speedOff: n('speedOff') || 40, speedPeak: n('speedPeak') || 22, detour: n('detour') || 1.35, stopOverhead: n('stopOverhead') ?? 3 };
     } else if (sec === 'th') {

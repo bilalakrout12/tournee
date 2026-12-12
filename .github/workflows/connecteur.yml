@@ -1,6 +1,7 @@
 name: Connecteur Tournée (Claude)
 # Déploie cloud/worker.js sur Cloudflare Workers. Secrets GitHub nécessaires :
 # CLOUDFLARE_API_TOKEN, FIREBASE_SA, MCP_TOKEN (l'identifiant de compte est dans cloud/wrangler.toml)
+# Facultatif : TOMTOM_KEY (temps de trajet avec le trafic réel)
 on:
   push:
     branches: [main]
@@ -43,3 +44,12 @@ jobs:
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           MCP_TOKEN: ${{ secrets.MCP_TOKEN }}
+      - name: Clé TomTom (trafic réel)
+        if: steps.check.outputs.ready == 'true'
+        working-directory: cloud
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TOMTOM_KEY: ${{ secrets.TOMTOM_KEY }}
+        run: |
+          if [ -z "$TOMTOM_KEY" ]; then echo "::warning::TOMTOM_KEY absente : temps de trajet estimés sans trafic réel"; exit 0; fi
+          printf '%s' "$TOMTOM_KEY" | npx --yes wrangler@3 secret put TOMTOM_KEY

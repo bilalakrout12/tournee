@@ -621,6 +621,68 @@ async function safeEq(a, b) {
   return r === 0;
 }
 
+
+// ---------- Temps de trajet réels (TomTom, trafic en direct et prévu) pour l'appli iPhone ----------
+// POST /route  Authorization: Bearer <jeton Firebase de l'utilisateur>  { legs: [{ a: [lat, lng], b: [lat, lng], at: ISO | null }] }
+const APP_ORIGINS = ['https://bilalakrout12.github.io'];
+const cors = req => { const o = req.headers.get('origin') || ''; return APP_ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) ? { 'Access-Control-Allow-Origin': o, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' } : {}; };
+const idCache = new Map(), legCache = new Map();
+async function appUser(env, idToken) {
+  if (!idToken) return null;
+  const c = idCache.get(idToken); if (c && c.exp > Date.now()) return c.uid;
+  const r = await fetch(`${env.IDT_URL || 'https://identitytoolkit.googleapis.com'}/v1/accounts:lookup?key=${API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken }) });
+  const j = await r.json().catch(() => ({}));
+  const uid = j.users && j.users[0] && j.users[0].localId;
+  if (!uid) return null;
+  // Propriétaire ou membre invité seulement (les inscriptions sont ouvertes)
+  let ok = uid === env.USER_UID;
+  if (!ok) {
+    const base = `${env.FIRESTORE_URL || 'https://firestore.googleapis.com/v1'}/projects/${env.PROJECT_ID || 'tournee-10c61'}/databases/(default)/documents/members/${uid}`;
+    const m = await fetch(base, { headers: { Authorization: `Bearer ${await googleToken(env)}` } });
+    ok = m.ok;
+  }
+  if (!ok) return null;
+  if (idCache.size > 200) idCache.clear();
+  idCache.set(idToken, { uid, exp: Date.now() + 10 * 60e3 });
+  return uid;
+}
+async function tomtomLeg(env, a, b, at) {
+  const future = at && Date.parse(at) > Date.now() + 5 * 60e3;
+  const slot = future ? new Date(Math.floor(Date.parse(at) / 900e3) * 900e3).toISOString() : 'now';
+  const key = `${a[0].toFixed(5)},${a[1].toFixed(5)}:${b[0].toFixed(5)},${b[1].toFixed(5)}@${slot}`;
+  const c = legCache.get(key); if (c && c.exp > Date.now()) return c.v;
+  const u = `${env.TOMTOM_URL || 'https://api.tomtom.com'}/routing/1/calculateRoute/${a[0]},${a[1]}:${b[0]},${b[1]}/json?key=${encodeURIComponent(env.TOMTOM_KEY)}&traffic=true&travelMode=car&routeType=fastest&computeTravelTimeFor=all&departAt=${future ? encodeURIComponent(slot) : 'now'}`;
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('TomTom ' + r.status);
+  const j = await r.json();
+  const sm = j.routes && j.routes[0] && j.routes[0].summary;
+  if (!sm) throw new Error('TomTom : pas d’itinéraire');
+  const v = { min: sm.travelTimeInSeconds / 60, km: sm.lengthInMeters / 1000, delay: (sm.trafficDelayInSeconds || 0) / 60, free: (sm.noTrafficTravelTimeInSeconds || sm.travelTimeInSeconds) / 60, slot };
+  if (legCache.size > 2000) legCache.clear();
+  legCache.set(key, { v, exp: Date.now() + (future ? 60 : 4) * 60e3 });
+  return v;
+}
+async function routeApi(req, env) {
+  const h = cors(req);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+  if (req.method !== 'POST') return new Response('POST attendu', { status: 405, headers: h });
+  if (!env.TOMTOM_KEY) return json({ error: 'no_key', message: 'Clé TomTom absente' }, 501, h);
+  const uid = await appUser(env, (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+  if (!uid) return json({ error: 'unauthorized' }, 401, h);
+  let b = {}; try { b = await req.json(); } catch { }
+  const legs = (Array.isArray(b.legs) ? b.legs : []).slice(0, 40);
+  const ok = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
+  const out = [];
+  for (let i = 0; i < legs.length; i += 4) {
+    const part = await Promise.all(legs.slice(i, i + 4).map(async l => {
+      if (!ok(l.a) || !ok(l.b)) return { error: 'coordonnées invalides' };
+      try { return await tomtomLeg(env, l.a, l.b, l.at || null); } catch (e) { return { error: String(e.message || e) }; }
+    }));
+    out.push(...part);
+  }
+  return json({ legs: out, source: 'tomtom' }, 200, { ...h, 'Cache-Control': 'no-store' });
+}
+
 // ---------- Connexion OAuth (Claude) ----------
 // Sans base de données : identifiants clients, codes et jetons sont signés (HMAC, clé dérivée de MCP_TOKEN).
 const API_KEY = 'AIzaSyDvG1t3IAzbsNyVKGy9-XkX6-LEnmv6eJ8'; // clé web publique de Firebase (déjà dans l'appli iPhone)
@@ -713,7 +775,7 @@ export default {
     const env = { ...env0, MCP_TOKEN: String(env0.MCP_TOKEN || '').trim() };
     const url = new URL(req.url), origin = url.origin;
     if (!env.MCP_TOKEN || env.MCP_TOKEN.length < 24 || !env.FIREBASE_SA || !env.USER_UID) return new Response('Connecteur Tournée : configuration incomplète (MCP_TOKEN, FIREBASE_SA, USER_UID).', { status: 500 });
-    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
+    if (req.method === 'OPTIONS' && url.pathname !== '/route') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'pdf' && parts[1] && req.method === 'GET') {
       const id = decodeURIComponent(parts[1]);
@@ -727,6 +789,7 @@ export default {
         return new Response(blob, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'private, no-store' } });
       } catch (e) { return new Response('Erreur : ' + (e && e.message || e), { status: 500 }); }
     }
+    if (url.pathname === '/route') return routeApi(req, env);
     const o = await oauth(req, env, url);
     if (o) return o;
     if (url.pathname === '/mcp') {
