@@ -268,7 +268,7 @@ const SendModal = ({
           showIcon
           message={
             channel === "direct"
-              ? "Part tout de suite de contact@aquaprestigesttropez.com (via ton Gmail), avec le PDF joint, ta signature et ton logo. Une copie est rangée dans « Messages envoyés » de Gmail."
+              ? "Part tout de suite de contact@aquaprestigesttropez.com (par SMTP2GO, comme depuis Gmail), avec le PDF joint, ta signature et ton logo. Une copie arrive dans ta boîte aquaprestige83@gmail.com."
               : channel === "mail"
               ? "Mail s'ouvre avec un brouillon complet (destinataire, objet, texte et PDF joint). Tu relis, puis tu cliques sur Envoyer dans Mail."
               : channel === "sms"

@@ -703,7 +703,7 @@ async function routeApi(req, env) {
 
 
 // ---------- Envoi d'e-mails par Gmail (SMTP 465, TLS) ----------
-// Secrets : SMTP_PASS (mot de passe d'application Google). Variables : SMTP_USER, SMTP_FROM, SMTP_NAME.
+// Serveur SMTP2GO (celui que Gmail utilise déjà pour contact@). Secrets : SMTP_USER, SMTP_PASS (utilisateur SMTP2GO). Variables : SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_NAME.
 const b64 = s => btoa(unescape(encodeURIComponent(s)));
 const hdr = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`;
 const wrap76 = s => s.replace(/.{1,76}/g, m => m + '\r\n');
@@ -727,7 +727,7 @@ function buildMime({ fromName, from, to, cc, subject, text, html, attachments, i
   return head + '\r\n\r\n' + body;
 }
 async function smtpSend(env, { rcpt, data }) {
-  const sock = connect({ hostname: env.SMTP_HOST || 'smtp.gmail.com', port: +(env.SMTP_PORT || 465) }, { secureTransport: 'on', allowHalfOpen: false });
+  const sock = connect({ hostname: env.SMTP_HOST || 'mail-eu.smtp2go.com', port: +(env.SMTP_PORT || 465) }, { secureTransport: 'on', allowHalfOpen: false });
   const w = sock.writable.getWriter(), r = sock.readable.getReader(), dec = new TextDecoder();
   let buf = '';
   const read = async () => {
@@ -742,8 +742,8 @@ async function smtpSend(env, { rcpt, data }) {
   try {
     await cmd(null, [220]);
     await cmd('EHLO tournee.app', [250]);
-    await cmd('AUTH PLAIN ' + btoa(`\0${env.SMTP_USER}\0${env.SMTP_PASS.replace(/\s+/g, '')}`), [235]);
-    await cmd(`MAIL FROM:<${env.SMTP_USER}>`, [250]);
+    await cmd('AUTH PLAIN ' + b64(`\0${env.SMTP_USER.trim()}\0${env.SMTP_PASS.trim()}`), [235]);
+    await cmd(`MAIL FROM:<${env.SMTP_FROM || env.SMTP_USER}>`, [250]);
     for (const a of rcpt) await cmd(`RCPT TO:<${a}>`, [250, 251]);
     await cmd('DATA', [354]);
     const stuffed = data.replace(/\r\n\./g, '\r\n..');
@@ -754,7 +754,7 @@ async function smtpSend(env, { rcpt, data }) {
 }
 /** Envoie un e-mail signé (signature et logo de Tournée Mac) ; journal dans users/<uid>/mail_log */
 async function sendMail(env, { to, cc, subject, text, attachments, from }) {
-  if (!env.SMTP_PASS) throw new Error('Envoi d’e-mails non activé (mot de passe Gmail absent sur le serveur).');
+  if (!env.SMTP_PASS || !env.SMTP_USER) throw new Error('Envoi d’e-mails non activé (identifiants SMTP2GO absents sur le serveur).');
   to = (to || []).map(x => String(x).trim()).filter(Boolean); cc = (cc || []).map(x => String(x).trim()).filter(Boolean);
   if (!to.length || ![...to, ...cc].every(addrOk)) throw new Error('Adresse e-mail invalide.');
   if (!subject || !text) throw new Error('Objet et message obligatoires.');
@@ -764,11 +764,12 @@ async function sendMail(env, { to, cc, subject, text, attachments, from }) {
   const fullText = sig ? `${text}\n\n--\n${sig}` : text;
   const html = `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#17191C">${htmlOf(text)}${sig || logo ? `<br><br><div style="color:#4a4f57;font-size:14px">${sig ? htmlOf(sig) : ''}${logo ? `<br><img src="cid:${logo.cid}" alt="${htmlOf(org.name || '')}" style="max-width:160px;max-height:90px;margin-top:8px">` : ''}</div>` : ''}</div>`;
   const fromAddr = from || env.SMTP_FROM || env.SMTP_USER, fromName = env.SMTP_NAME || org.name || fromAddr;
+  const bcc = (env.SMTP_BCC || '').split(',').map(x => x.trim()).filter(addrOk);
   const data = buildMime({ fromName, from: fromAddr, to, cc, subject, text: fullText, html, attachments, inline: logo ? [logo] : [] });
   if (data.length > 18e6) throw new Error('Pièces jointes trop lourdes (max ~13 Mo).');
   const logId = newId();
   try {
-    await smtpSend(env, { rcpt: [...to, ...cc], data });
+    await smtpSend(env, { rcpt: [...new Set([...to, ...cc, ...bcc])], data });
     await fs.set(`mail_log/${logId}`, { to, cc, subject, at: new Date().toISOString(), ok: true, files: (attachments || []).map(a => a.filename) }).catch(() => { });
     return { ok: true, to, cc, from: fromAddr };
   } catch (e) {
