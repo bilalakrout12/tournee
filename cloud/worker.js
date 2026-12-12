@@ -434,7 +434,9 @@ async function safeEq(a, b) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env0) {
+    // Jeton nettoyé : un copier-coller peut ajouter un retour à la ligne ou des espaces
+    const env = { ...env0, MCP_TOKEN: String(env0.MCP_TOKEN || '').trim() };
     const url = new URL(req.url), origin = url.origin;
     if (!env.MCP_TOKEN || env.MCP_TOKEN.length < 24 || !env.FIREBASE_SA || !env.USER_UID) return new Response('Connecteur Tournée : configuration incomplète (MCP_TOKEN, FIREBASE_SA, USER_UID).', { status: 500 });
     const parts = url.pathname.split('/').filter(Boolean);
@@ -450,7 +452,7 @@ export default {
         return new Response(blob, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'private, no-store' } });
       } catch (e) { return new Response('Erreur : ' + (e && e.message || e), { status: 500 }); }
     }
-    if (parts[0] === 'mcp' && (await safeEq(parts[1], env.MCP_TOKEN))) {
+    if (parts[0] === 'mcp' && (await safeEq(decodeURIComponent(parts[1] || '').trim(), env.MCP_TOKEN))) {
       if (req.method === 'GET') return new Response('Méthode non prise en charge', { status: 405, headers: { Allow: 'POST' } });
       if (req.method === 'DELETE') return new Response(null, { status: 204 });
       if (req.method !== 'POST') return new Response('Méthode non prise en charge', { status: 405 });
