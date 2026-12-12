@@ -85,11 +85,19 @@ const Clients = () => {
               title={<Trans>Emails</Trans>}
               dataIndex="emails"
               key="emails"
-              render={(emails: string) =>
-                emails
-                  ? JSON.parse(emails).map((email: string) => <Tag key={email}>{email}</Tag>)
-                  : ""
-              }
+              render={(emails: unknown) => {
+                let list: string[] = [];
+                if (Array.isArray(emails)) list = emails;
+                else if (typeof emails === "string" && emails.trim()) {
+                  try {
+                    const parsed = JSON.parse(emails);
+                    list = Array.isArray(parsed) ? parsed : [];
+                  } catch {
+                    list = [];
+                  }
+                }
+                return list.map((email: string) => <Tag key={email}>{email}</Tag>);
+              }}
             />
             <Table.Column
               title={<Trans>Phone</Trans>}

@@ -88,9 +88,6 @@ body {
   font-size: 30px !important; font-weight: 700 !important; letter-spacing: -0.028em; line-height: 1.15;
   margin-bottom: 18px !important;
 }
-.t-content .ant-row h1.ant-typography,
-.t-content .ant-row h2.ant-typography,
-.t-content .ant-row h3.ant-typography { margin-bottom: 0 !important; }
 .t-content .ant-input-search { width: 260px !important; }
 .t-content h4.ant-typography { font-size: 20px !important; font-weight: 700 !important; letter-spacing: -0.02em; }
 .t-content h5.ant-typography { font-size: 17px !important; font-weight: 600 !important; }
@@ -100,8 +97,8 @@ body {
 // ---------- Cartes : panneaux gris sans bordure ----------
 .ant-card { border: 0 !important; }
 .ant-card .ant-card-head { border-bottom: 0; min-height: 52px; font-weight: 700; letter-spacing: -0.02em; }
-.ant-card .ant-card-body { padding-top: 6px; }
-.ant-card-small > .ant-card-body { padding-top: 4px; }
+.ant-card .ant-card-head + .ant-card-body { padding-top: 6px; }
+.ant-card-small > .ant-card-head + .ant-card-body { padding-top: 4px; }
 .ant-card .ant-input,
 .ant-card .ant-input-affix-wrapper,
 .ant-card .ant-select-selector,
@@ -167,8 +164,27 @@ body {
   border-top: 0.5px solid var(--line); padding-inline: 32px !important;
 }
 
-.t-content .ant-col > h3.ant-typography:only-child { margin-bottom: 0 !important; }
-.t-content .ant-row:has(> .ant-col > h3.ant-typography) { margin-bottom: 18px; }
 
 // Logo : léger contour en sombre pour qu'il se détache du fond noir
 @media (prefers-color-scheme: dark) { .brand-ring { stroke-opacity: 0.16; } }
+
+// Titres de page : 18 px sous le titre ; collé au sous-titre ; aligné sur les boutons dans une ligne d'en-tête
+.t-content h1.ant-typography:has(+ .ant-typography),
+.t-content h2.ant-typography:has(+ .ant-typography),
+.t-content h3.ant-typography:has(+ .ant-typography) { margin-bottom: 4px !important; }
+.t-content .ant-col:not(:only-child) > h3.ant-typography:only-child,
+.t-content .ant-col:not(:only-child) > h2.ant-typography:only-child { margin-bottom: 0 !important; }
+.t-content .ant-row:has(> .ant-col:not(:only-child) > h3.ant-typography:only-child),
+.t-content .ant-row:has(> .ant-col:not(:only-child) > h2.ant-typography:only-child) { margin-bottom: 18px; align-items: center; }
+.t-content .ant-row:has(> .ant-col:not(:only-child) > h3.ant-typography:only-child) .ant-space,
+.t-content .ant-row:has(> .ant-col:not(:only-child) > h3.ant-typography:only-child) .ant-btn { margin-bottom: 0 !important; }
+.t-content .ant-row:has(> .ant-col:not(:only-child) > h3.ant-typography:only-child) .ant-space { align-items: center !important; }
+
+// Écran d'accueil : cartes d'entreprise centrées verticalement
+.ant-card-meta { align-items: center; }
+.ant-card-meta-avatar { padding-inline-end: 14px; }
+.ant-card-meta-title { margin-bottom: 2px !important; font-weight: 700; }
+
+// Tableaux encadrés (taux de TVA) : mêmes lignes fines que les autres
+.ant-table-bordered .ant-table-container { border-color: var(--line) !important; border-radius: 12px; }
+.ant-table-bordered .ant-table-cell { border-color: var(--line) !important; }

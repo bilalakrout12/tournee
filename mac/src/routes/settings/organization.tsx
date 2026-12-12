@@ -54,7 +54,7 @@ function SettingsInvoice() {
     <>
       {!isEmpty(organization) && (
         <Form form={form} layout="vertical" onFinish={onSubmit} initialValues={organization}>
-          <Row style={{ backgroundColor: "#fff" }}>
+          <Row>
             <Col span={24}>
               <Title level={3} style={{ marginTop: 0 }}>
                 <Space>

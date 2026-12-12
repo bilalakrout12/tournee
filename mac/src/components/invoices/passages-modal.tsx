@@ -109,7 +109,7 @@ const PassagesModal = ({
                 textAlign: "center",
                 background: isSelected ? token.colorPrimary : undefined,
                 color: isSelected
-                  ? "#fff"
+                  ? token.colorBgContainer
                   : inPanelMonth
                     ? token.colorText
                     : token.colorTextDisabled,

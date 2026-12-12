@@ -57,7 +57,7 @@ function SettingsBackup() {
   return (
     <>
       {contextHolder}
-      <Row style={{ backgroundColor: "#fff" }}>
+      <Row>
         <Col span={24}>
           <Title level={3} style={{ marginTop: 0 }}>
             <Space>
