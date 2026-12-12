@@ -1097,7 +1097,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.14.1';
+const APP_VERSION = '1.14.2';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -2244,7 +2244,7 @@ function openAddStop(date) {
         <datalist id="as-guests">${guests.map(g => `<option value="${esc(g.name)}"></option>`).join('')}</datalist>
         <label class="f"><span>Adresse <small>(facultatif)</small></span><input name="gaddr" placeholder="Rue, code postal, ville"></label>
         <label class="f"><span>Téléphone <small>(facultatif)</small></span><input name="gphone" type="tel"></label>
-        <p class="hint">Pour une intervention ponctuelle : aucune fiche n’est créée, mais le nom apparaît dans la facturation et l’export Ardoise.</p>
+        <p class="hint">Pour une intervention ponctuelle : aucune fiche n’est créée, mais le nom apparaît dans la facturation et dans Tournée Mac.</p>
       </fieldset>
       <label class="f"><span>Date</span><input type="date" name="date" value="${date}"></label>
       <div class="seg" id="as-type" ${mode0 === 'pool' ? '' : 'hidden'}><label><input type="radio" name="type" value="entretien" checked> Entretien</label><label><input type="radio" name="type" value="ponctuel"> Ponctuel</label></div>
@@ -3656,7 +3656,7 @@ function viewBilling() {
   const by = {}; lines.forEach(l => { const k = lineKey(l); (by[k] = by[k] || []).push(l); });
   const ids = Object.keys(by).sort((a, b) => billName(a, by[a]).localeCompare(billName(b, by[b]), 'fr'));
   let h = `<div class="weekbar"><div class="monthnav"><button class="icon-btn" data-action="bill-month" data-delta="-1" aria-label="Mois précédent">${ICON.left}</button><strong>${monthLabel(m)}</strong><button class="icon-btn" data-action="bill-month" data-delta="1" aria-label="Mois suivant">${ICON.right}</button></div>
-    <div class="weekactions"><button class="btn sm primary" data-action="new-quote">Nouveau devis</button><button class="btn sm ghost" data-action="add-line">+ Ligne manuelle</button><button class="btn sm ghost" data-action="export-csv" ${lines.length ? '' : 'disabled'}>Exporter en CSV</button>${settings().ardoise ? `<button class="btn sm primary" data-action="export-ardoise" ${lines.length ? '' : 'disabled'}>Exporter le mois pour Ardoise</button>` : ''}</div></div>`;
+    <div class="weekactions"><button class="btn sm primary" data-action="new-quote">Nouveau devis</button><button class="btn sm ghost" data-action="add-line">+ Ligne manuelle</button><button class="btn sm ghost" data-action="export-csv" ${lines.length ? '' : 'disabled'}>Exporter en CSV</button></div></div>`;
   h += `<div class="tiles">
     <div class="tile"><span>Total du mois</span><b>${eur(total)}</b></div>
     <div class="tile"><span>Passages</span><b>${nPass}${nPonct ? ` <small class="muted">+ ${nPonct} ponct.</small>` : ''}</b></div>
