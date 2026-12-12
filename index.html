@@ -286,6 +286,17 @@ input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(-
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
 .check{display:flex;align-items:center;gap:10px;font-weight:400;cursor:pointer;min-height:32px}
+.picklist{display:grid;background:var(--surface);border-radius:12px;overflow:hidden}
+.picklist label{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;cursor:pointer;border-top:.5px solid var(--line)}
+.picklist label:first-child{border-top:0}
+.picklist input{position:absolute;opacity:0;pointer-events:none}
+.picklist .pl-name{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picklist .pl-price{color:var(--muted);font-variant-numeric:tabular-nums}
+.picklist .pl-check{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--line-2);flex:none;display:grid;place-items:center}
+.picklist label:has(input:checked) .pl-check{background:var(--accent);box-shadow:none}
+.picklist label:has(input:checked) .pl-check::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent-fg)}
+.picklist label:has(input:checked) .pl-name{font-weight:600}
+.picklist label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--fill);border-radius:9px;padding:2px;gap:2px}
 .seg label{display:grid;place-items:center;min-height:34px;border-radius:7px;cursor:pointer;font-weight:500;font-size:.9375rem;text-align:center;padding:0 6px;transition:background .15s}
 .seg input{position:absolute;opacity:0;pointer-events:none}
@@ -1079,7 +1090,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.13.1';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -3232,13 +3243,15 @@ function openAddNeed() {
 function openBuy(needId) {
   const n = S.needs[needId]; if (!n) return;
   const p = S.pools[n.poolId], pr = S.products[n.productId];
+  const vars = pr && Array.isArray(pr.variants) ? pr.variants : [];
+  const priceStr = z => z != null && z !== '' ? String(z).replace('.', ',') : '';
   const el = openSheet({
     title: 'Valider l’achat',
     html: `<form class="form" id="bform" novalidate>
       <p><b>${esc(n.name)}</b> pour <b>${esc(p ? p.name : 'client inconnu')}</b></p>
       <div class="f"><span>Quantité achetée <small>(${esc(pr ? packName(pr) : (n.unit || 'conditionnement'))})</small></span>${stepper({ attr: 'name="qty"', value: Math.max(1, Math.round(+n.qty || 1)), min: 1, max: 20, slider: true, label: 'Nombre de conditionnements achetés' })}</div>
-      ${pr && pr.variants && pr.variants.length ? `<label class="f"><span>Marque ou magasin</span><select name="variant">${pr.variants.map(v => `<option value="${esc(v.id)}">${esc(v.name)} · ${eur(v.price)}</option>`).join('')}</select><small>Le prix suit la marque ; elle n’apparaît pas sur la facture.</small></label>` : ''}
-      <div class="grid2"><label class="f" data-req="price"><span>Prix de vente par ${esc(pr ? packName(pr) : 'conditionnement')} (€)</span><input name="price" inputmode="decimal" value="${esc((() => { const v = prodVariant(pr); const z = v ? v.price : pr && pr.price; return z != null && z !== '' ? String(z).replace('.', ',') : ''; })())}"></label>
+      ${vars.length ? `<div class="f"><span>Magasin ou marque</span><div class="picklist" role="radiogroup" aria-label="Magasin ou marque">${vars.map((v, i) => `<label><input type="radio" name="variant" value="${esc(v.id)}" ${i === 0 ? 'checked' : ''}><span class="pl-check"></span><span class="pl-name">${esc(v.name)}</span><span class="pl-price">${v.price != null && v.price !== '' ? eur(v.price) : '–'}</span></label>`).join('')}<label><input type="radio" name="variant" value=""><span class="pl-check"></span><span class="pl-name">Autre prix</span><span class="pl-price">saisie manuelle</span></label></div><small>Le magasin n’apparaît pas sur la facture.</small></div>` : ''}
+      <div class="grid2"><label class="f" data-req="price"><span>Prix de vente par ${esc(pr ? packName(pr) : 'conditionnement')} (€)</span><input name="price" inputmode="decimal" value="${esc(priceStr(vars.length ? vars[0].price : pr && pr.price))}"></label>
       <label class="f"><span>Date d’achat</span><input type="date" name="date" value="${today()}"></label></div>
       <div class="result" id="b-total"></div>
       <p class="hint">La ligne est ajoutée à la facturation de ${esc(p ? p.name : 'ce client')} pour le mois de l’achat.</p>
@@ -3247,7 +3260,20 @@ function openBuy(needId) {
   });
   const f = $('#bform', el);
   const tot = () => { const q = L.num(f.elements.qty.value), pu = L.num(f.elements.price.value); $('#b-total', el).innerHTML = q != null && pu != null ? `<span>À facturer à ${esc(p ? p.name : 'ce client')}</span><b>${eur(q * pu)}</b><small>${nf(q, 0)} × ${eur(pu)}</small>` : '<span>Renseigne le prix de vente.</span>'; };
-  tot(); f.addEventListener('input', e => { if (e.target.name === 'variant') { const v = prodVariant(pr, e.target.value), pz = v ? v.price : pr && pr.price; f.elements.price.value = pz != null && pz !== '' ? String(pz).replace('.', ',') : ''; } tot(); });
+  const chosen = () => { const r = f.querySelector('input[name="variant"]:checked'); return r && r.value ? vars.find(v => v.id === r.value) || null : null; };
+  const setManual = () => { const m = f.querySelector('input[name="variant"][value=""]'); if (m) m.checked = true; };
+  tot();
+  f.addEventListener('change', e => {
+    if (e.target.name !== 'variant') return;
+    const v = chosen();
+    if (v) f.elements.price.value = priceStr(v.price);
+    else { f.elements.price.value = ''; f.elements.price.focus(); }
+    tot();
+  });
+  f.addEventListener('input', e => {
+    if (e.target.name === 'price') { const v = chosen(); if (v && L.num(e.target.value) !== L.num(priceStr(v.price))) setManual(); }
+    tot();
+  });
   el.addEventListener('click', async e => {
     if (!e.target.closest('[data-v="save"]')) return;
     const qty = Math.max(1, Math.round(+f.elements.qty.value || 1)), price = L.num(f.elements.price.value), date = f.elements.date.value || today();
@@ -3255,7 +3281,7 @@ function openBuy(needId) {
     const lid = uid();
     closeSheet();
     const ops = [
-      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: n.name, qty, unit: pr ? packName(pr) : (n.unit || ''), unitPrice: price, ...(f.elements.variant && prodVariant(pr, f.elements.variant.value) ? { variant: prodVariant(pr, f.elements.variant.value).name } : {}) }),
+      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: n.name, qty, unit: pr ? packName(pr) : (n.unit || ''), unitPrice: price, ...(chosen() ? { variant: chosen().name } : {}) }),
       upd('needs', needId, { status: 'bought', boughtAt: date, lineId: lid, qty })
     ];
     await run(ops, 'Achat facturé · à apporter au prochain passage');
