@@ -286,6 +286,7 @@ input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(-
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
 .check{display:flex;align-items:center;gap:10px;font-weight:400;cursor:pointer;min-height:32px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .qsched{display:grid;gap:8px;padding:10px 12px;background:var(--surface);border-radius:12px}
 .qsched-f{display:flex;align-items:flex-end;gap:6px}
 .qsched input,.qsched select{background:var(--bg)}
@@ -1037,7 +1038,7 @@ function merge(a, b) {
 const T0 = today();
 const STOPS_FROM = L.addDays(T0, -120), VISITS_FROM = L.addDays(T0, -365), LINES_FROM = L.addMonths(L.ym(T0), -13);
 const S = { ready: false, synced: false, slow: false, error: null, pools: {}, stops: {}, visits: {}, needs: {}, lines: {}, extraLines: {}, products: {}, invoiced: {}, quotes: {}, mac: {}, settingsDoc: null };
-const UI = { tab: 'planning', week: L.mondayOf(T0), day: T0, poolId: null, billMonth: L.ym(T0), search: '', openBill: {} };
+const UI = { tab: 'planning', week: L.mondayOf(T0), day: T0, poolId: null, billMonth: L.ym(T0), search: '', openBill: {}, billView: 'lines', quoteFilter: 'open' };
 let db = null, assets = null, downloads = null;
 const settings = () => merge(DEFAULTS, S.settingsDoc || {});
 const intervs = () => (settings().interventions || []).filter(x => x && x.name);
@@ -1097,7 +1098,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.14.3';
+const APP_VERSION = '1.15.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1910,6 +1911,12 @@ function render() {
 }
 $('#view').addEventListener('focusout', () => { if (dirty) setTimeout(schedule, 0); });
 $('#view').addEventListener('change', e => { if (e.target.name === 'theme-pick') applyTheme(e.target.value); });
+function filterQuotesInPlace() {
+  const q = qNorm(UI.quoteSearch); let n = 0;
+  $$('#view .qitem').forEach(b => { const ok = !q || (b.dataset.text || '').includes(q); b.hidden = !ok; if (ok) n++; });
+  const none = $('#q-none'); if (none) none.hidden = n > 0 || !$$('#view .qitem').length;
+}
+$('#view').addEventListener('input', e => { if (e.target.id !== 'q-search') return; UI.quoteSearch = e.target.value; filterQuotesInPlace(); });
 
 function setTab(t) { if (!TABS[t]) t = 'planning'; UI.tab = t; if (t !== 'piscines') UI.poolId = null; try { if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t); } catch { } render(); window.scrollTo(0, 0); }
 function applyHash() { const h = (location.hash || '').slice(1); if (TABS[h]) UI.tab = h; }
@@ -3611,12 +3618,13 @@ const quoteFiles = new Map();
 async function openQuoteReady(id) {
   const q = S.quotes[id] || (await db.collection('quotes').doc(id).get().then(d => d.exists ? { id, ...d.data() } : null).catch(() => null));
   const org = macOrg(); if (!q || !org) return;
-  const el = openSheet({ title: `Devis ${q.number}`, html: `<div class="result"><span>${esc((q.client || {}).name || '')}</span><b>${eur((q.details || {}).pricePerPassage)}</b><small>par passage · ${esc((q.details || {}).title || '')}</small></div><p class="hint" id="q-state">Préparation du PDF…</p>`, foot: `<div class="row-actions" style="width:100%"><button class="btn" data-v="view" disabled>Voir le PDF</button><button class="btn primary" data-v="share" disabled style="flex:1">Envoyer au client</button></div>` });
+  const el = openSheet({ title: `Devis ${q.number}`, html: `<div class="result"><span>${esc((q.client || {}).name || '')}</span><b>${eur((q.details || {}).pricePerPassage)}</b><small>par passage · ${esc((q.details || {}).title || '')}</small></div><p class="hint" id="q-state">Préparation du PDF…</p>`, foot: `<div class="row-actions" style="width:100%"><button class="btn ghost" data-v="archive">${q.archived ? 'Désarchiver' : 'Archiver'}</button><button class="btn" data-v="view" disabled>Voir le PDF</button><button class="btn primary" data-v="share" disabled style="flex:1">Envoyer au client</button></div>` });
+  el.querySelector('[data-v="archive"]').addEventListener('click', async () => { closeSheet(); await run([upd('quotes', id, { archived: !q.archived })], q.archived ? 'Devis remis dans « En cours »' : 'Devis archivé'); });
   let file = quoteFiles.get(id);
   try { if (!file) { const blob = await quotePdf(q, org); file = new File([blob], `Devis ${q.number}.pdf`.replace(/[/\\:]/g, '-'), { type: 'application/pdf' }); quoteFiles.set(id, file); } }
   catch (err) { $('#q-state', el).textContent = 'Le PDF n’a pas pu être créé : ' + (err && err.message || err); return; }
   if (!sheetEl || sheetEl !== el) return;
-  el.querySelectorAll('[data-v]').forEach(b => { b.disabled = false; });
+  el.querySelectorAll('[data-v="view"],[data-v="share"]').forEach(b => { b.disabled = false; });
   const msg = quoteMessage(q, org);
   $('#q-state', el).textContent = q.macId ? 'Ce devis est aussi dans Tournée Mac.' : 'Il sera ajouté à Tournée Mac à sa prochaine ouverture, avec le même numéro.';
   el.addEventListener('click', async e => {
@@ -3646,7 +3654,31 @@ function ensureMonth(m) {
   loadedMonths.add(m);
   db.collection('lines').where('month', '==', m).get().then(snap => { snap.docs.forEach(d => { S.extraLines[d.id] = { id: d.id, ...d.data() }; }); schedule(); }).catch(() => { loadedMonths.delete(m); });
 }
+function billSwitch() {
+  const nq = Object.values(S.quotes).filter(q => !q.archived).length;
+  return `<div class="seg seg3" role="tablist" aria-label="Facturation ou devis"><label><input type="radio" name="billview" data-action="bill-view" value="lines" ${UI.billView !== 'quotes' ? 'checked' : ''}> Facturation</label><label><input type="radio" name="billview" data-action="bill-view" value="quotes" ${UI.billView === 'quotes' ? 'checked' : ''}> Devis${nq ? ` (${nq})` : ''}</label></div>`;
+}
+const qNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const QUOTE_FILTERS = { open: 'En cours', all: 'Tous', archived: 'Archivés' };
+function viewQuotes() {
+  const all = Object.values(S.quotes).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const f = UI.quoteFilter || 'open', q0 = qNorm(UI.quoteSearch);
+  const list = all.filter(q => f === 'all' ? true : f === 'archived' ? q.archived : !q.archived);
+  const textOf = q => qNorm([q.number, (q.client || {}).name, (q.details || {}).title].join(' '));
+  let h = `<div class="weekbar"><div class="seg" role="radiogroup" aria-label="Filtre des devis" style="min-width:0">${Object.entries(QUOTE_FILTERS).map(([k, l]) => `<label><input type="radio" name="qf" data-action="quote-filter" value="${k}" ${f === k ? 'checked' : ''}> ${l}</label>`).join('')}</div><div class="weekactions"><button class="btn sm primary" data-action="new-quote">Nouveau devis</button></div></div>
+    <label class="f"><span class="sr-only">Rechercher un devis</span><input type="search" id="q-search" placeholder="Rechercher : client, numéro, prestation" value="${esc(UI.quoteSearch || '')}"></label>`;
+  if (!list.length) return h + `<div class="empty-state"><h2>${all.length ? 'Aucun devis ici' : 'Pas encore de devis'}</h2><p>${all.length ? 'Change de filtre.' : 'Les devis faits sur l’iPhone ou depuis Claude apparaissent ici. Touche « Nouveau devis » pour commencer.'}</p></div>`;
+  h += `<div class="empty-state" id="q-none" ${!q0 || list.some(q => textOf(q).includes(q0)) ? 'hidden' : ''}><h2>Aucun devis trouvé</h2><p>Essaie un autre nom ou numéro.</p></div>`;
+  h += `<section class="card"><div class="qlist">${list.map(q => {
+    const st = q.archived ? '<span class="badge">Archivé</span>' : q.sentAt ? '<span class="badge ok">Envoyé</span>' : '<span class="badge warn">À envoyer</span>';
+    const mac = q.macId ? '<span class="badge">Dans le Mac</span>' : '<span class="badge">En attente du Mac</span>';
+    const exp = q.validUntil && q.validUntil < today() && !q.archived ? ' · <span style="color:var(--bad)">expiré</span>' : q.validUntil ? ` · valable jusqu’au ${shortDate(q.validUntil)}` : '';
+    return `<button class="qitem" data-action="quote-open" data-id="${esc(q.id)}" data-text="${esc(textOf(q))}" ${q0 && !textOf(q).includes(q0) ? 'hidden' : ''}><span class="qt"><strong>${esc((q.client || {}).name || 'Client')}</strong><span class="muted sm">${esc(q.number)} · ${shortDate(q.date)}${q.from === 'claude' ? ' · via Claude' : ''}${exp}</span><span class="muted sm">${esc((q.details || {}).title || '')}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="num"><b>${eur((q.details || {}).pricePerPassage)}</b><small class="muted"> /passage</small></span>${st}${mac}</span></button>`;
+  }).join('')}</div></section>`;
+  return h;
+}
 function viewBilling() {
+  if (UI.billView === 'quotes') return billSwitch() + viewQuotes();
   const m = UI.billMonth, st = settings();
   ensureMonth(m);
   const lines = monthLines(m);
@@ -3655,14 +3687,14 @@ function viewBilling() {
   const nPass = lines.filter(l => l.kind === 'passage').length, nPonct = lines.filter(l => l.kind === 'ponctuel').length;
   const by = {}; lines.forEach(l => { const k = lineKey(l); (by[k] = by[k] || []).push(l); });
   const ids = Object.keys(by).sort((a, b) => billName(a, by[a]).localeCompare(billName(b, by[b]), 'fr'));
-  let h = `<div class="weekbar"><div class="monthnav"><button class="icon-btn" data-action="bill-month" data-delta="-1" aria-label="Mois précédent">${ICON.left}</button><strong>${monthLabel(m)}</strong><button class="icon-btn" data-action="bill-month" data-delta="1" aria-label="Mois suivant">${ICON.right}</button></div>
+  let h = billSwitch() + `<div class="weekbar"><div class="monthnav"><button class="icon-btn" data-action="bill-month" data-delta="-1" aria-label="Mois précédent">${ICON.left}</button><strong>${monthLabel(m)}</strong><button class="icon-btn" data-action="bill-month" data-delta="1" aria-label="Mois suivant">${ICON.right}</button></div>
     <div class="weekactions"><button class="btn sm primary" data-action="new-quote">Nouveau devis</button><button class="btn sm ghost" data-action="add-line">+ Ligne manuelle</button><button class="btn sm ghost" data-action="export-csv" ${lines.length ? '' : 'disabled'}>Exporter en CSV</button></div></div>`;
   h += `<div class="tiles">
     <div class="tile"><span>Total du mois</span><b>${eur(total)}</b></div>
     <div class="tile"><span>Passages</span><b>${nPass}${nPonct ? ` <small class="muted">+ ${nPonct} ponct.</small>` : ''}</b></div>
     <div class="tile"><span>Dont produits</span><b>${eur(prodTotal)}</b></div></div>
     <p class="hint">Montants sans TVA (franchise en base). Sur tes factures : « TVA non applicable, art. 293 B du CGI ».</p>`;
-  if (!lines.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>` + quotesCard(); return h; }
+  if (!lines.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>`; return h; }
   ids.forEach(pid => {
     const ls = by[pid].sort((a, b) => (a.date || '').localeCompare(b.date || '')), p = S.pools[pid], isGuest = pid.startsWith('g:');
     const sum = ls.reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
@@ -3675,7 +3707,6 @@ function viewBilling() {
       <div class="row-actions"><button class="btn sm ${inv ? 'ghost' : 'primary'}" data-action="bill-invoiced" data-id="${pid}">${inv ? 'Marquer non facturé' : 'Marquer comme facturé'}</button><button class="btn sm ghost" data-action="add-line" data-pool="${pid}">+ Ligne</button></div></div>` : ''}
     </section>`;
   });
-  h += quotesCard();
   return h;
 }
 function openAddLine(poolId) {
@@ -4078,6 +4109,8 @@ const ACTIONS = {
   'line-del': async b => { if (!armed(b, 'Suppr.')) return; const id = b.dataset.id; if (S.extraLines[id]) delete S.extraLines[id]; await run(del('lines', id), 'Ligne supprimée'); },
   'add-line': b => openAddLine(b.dataset.pool || null),
   'new-quote': () => openQuote(),
+  'bill-view': b => { b.blur(); UI.billView = b.value === 'quotes' ? 'quotes' : 'lines'; render(); },
+  'quote-filter': b => { b.blur(); UI.quoteFilter = b.value; render(); },
   'quote-open': b => openQuoteReady(b.dataset.id),
   'export-csv': () => exportCsv(),
   'export-ardoise': () => exportArdoise(),
