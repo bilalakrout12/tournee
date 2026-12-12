@@ -1,5 +1,6 @@
 name = "tournee-connecteur"
 main = "worker.js"
+account_id = "4c1a70092d20740fddd58728e9f16fe2"
 compatibility_date = "2024-09-23"
 workers_dev = true
 
