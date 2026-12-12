@@ -1104,7 +1104,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.18.2';
+const APP_VERSION = '1.18.3';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1208,7 +1208,8 @@ const Cloud = (() => {
   }
   const isArr = Array.isArray;
   const enc = v => isArr(v) ? (v.some(isArr) ? { __a: JSON.stringify(v) } : v.map(enc)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) : v;
-  const dec = v => isArr(v) ? v.map(dec) : v && typeof v === 'object' ? (typeof v.__a === 'string' && Object.keys(v).length === 1 ? JSON.parse(v.__a) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]))) : v;
+  const parseArr = j => { try { return JSON.parse(j); } catch { return []; } }; // document abîmé : ne bloque pas les autres
+  const dec = v => isArr(v) ? v.map(dec) : v && typeof v === 'object' ? (typeof v.__a === 'string' && Object.keys(v).length === 1 ? parseArr(v.__a) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]))) : v;
   const ref = path => fs.doc(`users/${st.user.uid}/${path}`);
   function push(path) {
     const v = LocalDB.peek(path);

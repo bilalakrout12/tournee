@@ -244,7 +244,8 @@ const fromFs = f => {
   return null;
 };
 // Le téléphone encode les tableaux de tableaux en { __a: "<json>" }
-const dec = v => Array.isArray(v) ? v.map(dec) : v && typeof v === 'object' ? (typeof v.__a === 'string' && Object.keys(v).length === 1 ? JSON.parse(v.__a) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]))) : v;
+const parseArr = j => { try { return JSON.parse(j); } catch { return []; } };
+const dec = v => Array.isArray(v) ? v.map(dec) : v && typeof v === 'object' ? (typeof v.__a === 'string' && Object.keys(v).length === 1 ? parseArr(v.__a) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]))) : v;
 function fsApi(env) {
   const base = `${env.FIRESTORE_URL || 'https://firestore.googleapis.com/v1'}/projects/${env.PROJECT_ID || 'tournee-10c61'}/databases/(default)/documents/users/${env.USER_UID}`;
   const call = async (path, init = {}) => {
