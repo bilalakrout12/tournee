@@ -5,8 +5,6 @@ export type MessageTemplates = {
   invoiceBody: string;
   quoteSubject: string;
   quoteBody: string;
-  /** Signature ajoutée sous les e-mails envoyés directement (vide : nom, téléphone, site) */
-  signature: string;
 };
 
 export const DEFAULT_TEMPLATES: MessageTemplates = {
@@ -23,7 +21,6 @@ export const DEFAULT_TEMPLATES: MessageTemplates = {
     "valable jusqu'au {echeance}.\n" +
     "N'hésitez pas à me contacter pour toute question.\n\n" +
     "Bonne journée,\n{entreprise}",
-  signature: "",
 };
 
 export const TEMPLATE_VARIABLES: { key: string; label: string }[] = [

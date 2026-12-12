@@ -104,6 +104,13 @@ export const includedItems = (included?: string): string[] =>
     .map((line) => line.replace(/^\s*[-–•*]\s*/, "").trim())
     .filter(Boolean);
 
+/** Contenu proposé par défaut dans « Ce qui est inclus » d'un nouveau devis d'entretien (modifiable) */
+export const DEFAULT_INCLUDED =
+  "Aspiration du bassin\nNettoyage de la poche filtrante\nÉquilibrage de l'eau\nVérification des installations";
+
+/** Nouveau devis d'entretien : éléments inclus déjà remplis */
+export const newQuoteDetails = (): QuoteDetails => ({ ...emptyQuoteDetails(), included: DEFAULT_INCLUDED });
+
 export const emptyQuoteDetails = (): QuoteDetails => ({
   title: "",
   included: "",

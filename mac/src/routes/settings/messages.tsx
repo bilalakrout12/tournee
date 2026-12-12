@@ -74,17 +74,6 @@ function SettingsMessages() {
             <Input.TextArea autoSize={{ minRows: 5 }} />
           </Form.Item>
 
-          <Divider orientation="left">Signature des e-mails</Divider>
-          <Form.Item
-            name="signature"
-            extra="Ajoutée sous chaque e-mail envoyé en direct, avec ton logo. Vide : nom de l'entreprise, téléphone et site."
-          >
-            <Input.TextArea
-              autoSize={{ minRows: 3 }}
-              placeholder={"Bilal Akrout\nAqua Prestige Saint-Tropez\n06 48 25 18 59 · aquaprestigesttropez.com"}
-            />
-          </Form.Item>
-
           <Space style={{ marginBottom: 40 }}>
             <Button type="primary" htmlType="submit" loading={saving}>
               Enregistrer

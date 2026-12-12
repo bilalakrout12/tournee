@@ -107,7 +107,7 @@ import {
 import PassagesModal from "src/components/invoices/passages-modal";
 import SendModal from "src/components/invoices/send-modal";
 import QuoteEditor from "src/components/invoices/quote-editor";
-import { cleanQuoteDetails, emptyQuoteDetails, parseQuoteDetails, quoteModeOf } from "src/utils/quote";
+import { cleanQuoteDetails, emptyQuoteDetails, newQuoteDetails, parseQuoteDetails, quoteModeOf } from "src/utils/quote";
 import { describePassages, parseServiceDates } from "src/utils/passages";
 import { taxRatesAtom, setTaxRatesAtom } from "src/atoms/tax-rate";
 import { siderAtom } from "src/atoms/generic";
@@ -391,7 +391,7 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
       lineItems: isMaint
         ? []
         : [{ quantity: 1, taxRate: get(find(taxRates, { isDefault: 1 }), "id") }],
-      quoteDetails: isMaint ? emptyQuoteDetails() : undefined,
+      quoteDetails: isMaint ? newQuoteDetails() : undefined,
       customerNotes: organization.customerNotes,
       overdueCharge: organization.overdueCharge || 0,
       number: isNew ? nextInvoiceNumber || "" : undefined,
@@ -884,7 +884,7 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
                     if (mode === "works" && !(form.getFieldValue("lineItems") || []).length) {
                       form.setFieldValue("lineItems", [{ quantity: 1, taxRate: get(find(taxRates, { isDefault: 1 }), "id") }]);
                     }
-                    if (mode === "maintenance" && !form.getFieldValue("quoteDetails")) form.setFieldValue("quoteDetails", emptyQuoteDetails());
+                    if (mode === "maintenance" && !form.getFieldValue("quoteDetails")) form.setFieldValue("quoteDetails", newQuoteDetails());
                   }}
                   options={[
                     { label: "Devis d'entretien", value: "maintenance" },
