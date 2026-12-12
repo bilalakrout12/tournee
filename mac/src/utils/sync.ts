@@ -18,7 +18,9 @@ import { generateClientCode } from "src/utils/client";
 import { normClientName } from "src/utils/names";
 
 type Col = "mac_clients" | "mac_docs" | "mac_services";
-type Mark = { h: string; t: string };
+// h : empreinte de la version envoyée ; t : date de la dernière version traitée ;
+// x : refusé alors qu'il n'existe pas sur le Mac (à laisser tel quel dans le cloud, avec la raison)
+type Mark = { h: string; t: string; x?: true };
 type Marks = Record<string, Mark>;
 
 const STATES = ["draft", "sent", "paid", "overdue", "void", "accepted", "declined", "expired"];
@@ -136,6 +138,13 @@ const localDocs = async (org: string) => {
   }
   return out;
 };
+/** Une seule facture ou un seul devis (après une modification reçue), sans relire toute la base */
+const localDoc = async (id: string) => {
+  const inv = await invoke<any>("get_invoice", { invoiceId: id });
+  if (!inv) return null;
+  const lines = await invoke<any[]>("get_invoice_line_items", { invoiceId: id });
+  return docRow(inv, lines || []);
+};
 
 // ---------- Écritures locales à partir du cloud ----------
 const clientUpdates = (r: any) => {
@@ -233,6 +242,7 @@ const syncClients = async (org: string, r: SyncReport) => {
             continue;
           }
           await invoke("delete_client", { clientId: d.id });
+          local.delete(d.id);
         }
         delete marks[d.id];
         r.applied += 1;
@@ -249,7 +259,7 @@ const syncClients = async (org: string, r: SyncReport) => {
       marks[d.id] = { h: hash(row), t };
     } catch (error: any) {
       await refuse(col, d.id, String(error?.message || error), r);
-      marks[d.id] = { h: marks[d.id]?.h || "", t: d.updatedAt };
+      marks[d.id] = local.has(d.id) ? { h: marks[d.id]?.h || "", t: d.updatedAt } : { h: "", t: d.updatedAt, x: true };
     }
   }
   // 2. Changements faits sur le Mac
@@ -263,7 +273,7 @@ const syncClients = async (org: string, r: SyncReport) => {
     r.pushed += 1;
   }
   for (const id of Object.keys(marks)) {
-    if (local.has(id)) continue;
+    if (local.has(id) || marks[id].x) continue;
     await putCloudDoc(col, id, { organizationId: org, by: "mac", updatedAt: nowIso(), deleted: true });
     delete marks[id];
     r.pushed += 1;
@@ -280,7 +290,10 @@ const syncServices = async (org: string, r: SyncReport) => {
     if (d.by === "mac" || !d.updatedAt || (marks[d.id] && d.updatedAt <= marks[d.id].t)) continue;
     try {
       if (d.deleted) {
-        if (local.has(d.id)) await invoke("delete_service", { serviceId: d.id });
+        if (local.has(d.id)) {
+          await invoke("delete_service", { serviceId: d.id });
+          local.delete(d.id);
+        }
         delete marks[d.id];
         r.applied += 1;
         continue;
@@ -305,7 +318,7 @@ const syncServices = async (org: string, r: SyncReport) => {
       marks[d.id] = { h: hash(row), t };
     } catch (error: any) {
       await refuse(col, d.id, String(error?.message || error), r);
-      marks[d.id] = { h: marks[d.id]?.h || "", t: d.updatedAt };
+      marks[d.id] = local.has(d.id) ? { h: marks[d.id]?.h || "", t: d.updatedAt } : { h: "", t: d.updatedAt, x: true };
     }
   }
   for (const [id, s] of local) {
@@ -318,7 +331,7 @@ const syncServices = async (org: string, r: SyncReport) => {
     r.pushed += 1;
   }
   for (const id of Object.keys(marks)) {
-    if (local.has(id)) continue;
+    if (local.has(id) || marks[id].x) continue;
     await putCloudDoc(col, id, { organizationId: org, by: "mac", updatedAt: nowIso(), deleted: true });
     delete marks[id];
     r.pushed += 1;
@@ -330,7 +343,7 @@ const syncServices = async (org: string, r: SyncReport) => {
 const syncDocs = async (org: string, r: SyncReport) => {
   const col: Col = "mac_docs";
   const marks = loadMarks(org, col);
-  let local = await localDocs(org);
+  const local = await localDocs(org);
   const remote = remoteOf(col, org).sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
   for (const d of remote) {
     if (d.by === "mac" || !d.updatedAt || (marks[d.id] && d.updatedAt <= marks[d.id].t)) continue;
@@ -344,6 +357,7 @@ const syncDocs = async (org: string, r: SyncReport) => {
             continue;
           }
           await invoke("delete_invoice", { invoiceId: d.id });
+          local.delete(d.id);
         }
         delete marks[d.id];
         r.applied += 1;
@@ -411,8 +425,9 @@ const syncDocs = async (org: string, r: SyncReport) => {
         if (state !== cur.state) await invoke("update_invoice_state", { invoiceId: d.id, state });
       }
       r.applied += 1;
-      local = await localDocs(org);
-      const row = local.get(d.id);
+      const row = await localDoc(d.id);
+      if (row) local.set(d.id, row);
+      else local.delete(d.id);
       if (row) {
         const t = nowIso();
         await putCloudDoc(col, d.id, { ...row, organizationId: org, by: "mac", updatedAt: t, appliedFrom: d.by || null, ...errField(col, d.id) });
@@ -420,7 +435,7 @@ const syncDocs = async (org: string, r: SyncReport) => {
       }
     } catch (error: any) {
       await refuse(col, d.id, String(error?.message || error), r);
-      marks[d.id] = { h: marks[d.id]?.h || "", t: d.updatedAt };
+      marks[d.id] = local.has(d.id) ? { h: marks[d.id]?.h || "", t: d.updatedAt } : { h: "", t: d.updatedAt, x: true };
     }
   }
   for (const [id, row] of local) {
@@ -432,7 +447,7 @@ const syncDocs = async (org: string, r: SyncReport) => {
     r.pushed += 1;
   }
   for (const id of Object.keys(marks)) {
-    if (local.has(id)) continue;
+    if (local.has(id) || marks[id].x) continue;
     await putCloudDoc(col, id, { organizationId: org, by: "mac", updatedAt: nowIso(), deleted: true });
     delete marks[id];
     r.pushed += 1;
