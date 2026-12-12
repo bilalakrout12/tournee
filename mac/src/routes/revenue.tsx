@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Card, Col, Row, Select, Space, Statistic, Table, Tag, Typography, theme } from "antd";
-import { BarChartOutlined, ArrowUpOutlined, ArrowDownOutlined } from "@ant-design/icons";
+import { ArrowUpOutlined, ArrowDownOutlined } from "@ant-design/icons";
 import { useAtomValue } from "jotai";
 import { useLingui } from "@lingui/react";
 import { invoke } from "@tauri-apps/api/core";
@@ -186,7 +186,6 @@ const Revenue = () => {
         <Col flex="auto">
           <Title level={3} style={{ margin: 0 }}>
             <Space>
-              <BarChartOutlined />
               Chiffre d'affaires
             </Space>
           </Title>
@@ -310,7 +309,7 @@ const Revenue = () => {
       </Card>
 
       <Row gutter={16}>
-        <Col xs={24} xl={15}>
+        <Col span={24}>
           <Card title="Tableau de suivi" style={{ marginBottom: 16 }} styles={{ body: { padding: 0 } }}>
             <Table
               dataSource={tableRows}
@@ -382,11 +381,11 @@ const Revenue = () => {
             </Table>
           </Card>
         </Col>
-        <Col xs={24} xl={9}>
+        <Col span={24}>
           <Card title={`Meilleurs clients ${year}`} styles={{ body: { padding: 0 } }} style={{ marginBottom: 16 }}>
             <Table dataSource={topClients} pagination={false} size="small" loading={loading}>
-              <Table.Column title="Client" dataIndex="name" key="name" ellipsis />
-              <Table.Column title="Factures" dataIndex="count" key="count" align="right" width={80} />
+              <Table.Column title="Client" dataIndex="name" key="name" />
+              <Table.Column title="Factures" dataIndex="count" key="count" align="right" width={110} />
               <Table.Column
                 title="Facturé"
                 dataIndex="billed"

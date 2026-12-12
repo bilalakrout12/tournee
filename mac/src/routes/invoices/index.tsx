@@ -15,8 +15,6 @@ import {
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   ImportOutlined,
-  FileProtectOutlined,
-  FileTextOutlined,
   MoreOutlined,
   CopyOutlined,
   EditOutlined,
@@ -161,12 +159,10 @@ const Invoices = ({ kind = "invoice" }: { kind?: DocumentKind }) => {
           <Title level={3} style={{ margin: 0 }}>
             {isQuote ? (
               <>
-                <FileProtectOutlined style={{ marginRight: 8 }} />
                 Devis
               </>
             ) : (
               <>
-                <FileTextOutlined style={{ marginRight: 8 }} />
                 <Trans>Invoices</Trans>
               </>
             )}

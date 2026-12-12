@@ -16,7 +16,7 @@ import {
   message,
 } from "antd";
 import { useAtom } from "jotai";
-import { BgColorsOutlined, UploadOutlined } from "@ant-design/icons";
+import { UploadOutlined } from "@ant-design/icons";
 import { useLingui } from "@lingui/react";
 import dayjs from "dayjs";
 import isEmpty from "lodash/isEmpty";
@@ -128,7 +128,6 @@ function SettingsAppearance() {
       <Col xs={24} lg={10}>
         <Title level={3} style={{ marginTop: 0 }}>
           <Space>
-            <BgColorsOutlined />
             Apparence de la facture
           </Space>
         </Title>

@@ -17,7 +17,7 @@ import {
   Typography,
   message,
 } from "antd";
-import { DeleteOutlined, ExperimentOutlined, MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
+import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
 
 import { deleteProduct, frError, getCloud, newId, saveProduct, subscribeCloud, type Product } from "src/utils/cloud";
 
@@ -107,7 +107,6 @@ const Products = () => {
       <Row style={{ marginBottom: 16 }} align="middle">
         <Col flex="auto">
           <Title level={2} style={{ margin: 0 }}>
-            <ExperimentOutlined style={{ marginRight: 8 }} />
             Produits
           </Title>
           <Text type="secondary">Partagés avec Tournée sur l'iPhone, dans les deux sens.</Text>

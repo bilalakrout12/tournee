@@ -5,7 +5,7 @@ import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Trans } from "@lingui/react/macro";
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
-import { ProjectOutlined, PlusOutlined } from "@ant-design/icons";
+import { PlusOutlined } from "@ant-design/icons";
 import filter from "lodash/filter";
 import get from "lodash/get";
 import includes from "lodash/includes";
@@ -136,7 +136,6 @@ const Projects = () => {
       <Row>
         <Col span={12}>
           <Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
-            <ProjectOutlined style={{ marginRight: 8 }} />
             <Trans>Projects</Trans>
           </Title>
         </Col>

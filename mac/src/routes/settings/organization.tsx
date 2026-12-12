@@ -11,7 +11,6 @@ import {
   Divider,
 } from "antd";
 import { atom, useAtom, useSetAtom } from "jotai";
-import { HomeOutlined } from "@ant-design/icons";
 import { Trans } from "@lingui/react/macro";
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
@@ -59,7 +58,6 @@ function SettingsInvoice() {
             <Col span={24}>
               <Title level={3} style={{ marginTop: 0 }}>
                 <Space>
-                  <HomeOutlined />
                   <Trans>Organization details</Trans>
                 </Space>
               </Title>

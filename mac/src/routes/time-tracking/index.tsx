@@ -21,8 +21,7 @@ import {
   MoreOutlined,
   EditOutlined,
   DeleteOutlined,
-  ClockCircleOutlined,
-} from "@ant-design/icons";
+  } from "@ant-design/icons";
 import { Trans } from "@lingui/react/macro";
 import { t } from "@lingui/core/macro";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -554,7 +553,6 @@ const TimeTracking = () => {
       <Row>
         <Col span={12}>
           <Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
-            <ClockCircleOutlined style={{ marginRight: 8 }} />
             <Trans>Time Tracking</Trans>
           </Title>
         </Col>

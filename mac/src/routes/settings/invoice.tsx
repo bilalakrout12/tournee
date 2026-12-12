@@ -14,7 +14,6 @@ import {
 } from "antd";
 import { atom, useAtom, useSetAtom } from "jotai";
 import {
-  FileTextOutlined,
   UploadOutlined,
   CaretRightOutlined,
   CaretDownOutlined,
@@ -95,7 +94,6 @@ function SettingsInvoice() {
             <Col span={12}>
               <Title level={3} style={{ marginTop: 0 }}>
                 <Space>
-                  <FileTextOutlined />
                   <Trans>Invoice details</Trans>
                 </Space>
               </Title>

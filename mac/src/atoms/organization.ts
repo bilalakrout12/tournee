@@ -17,7 +17,14 @@ export const organizationsLoadedAtom = atom<boolean>(false);
 export const setOrganizationsAtom = atom(null, async (_get, set) => {
   try {
     const response = await invoke<any[]>("get_organizations");
-    set(organizationsAtom, response);
+    // Le logo arrive en octets (texte UTF-8 de l'URL data:) : on le reconvertit, sinon l'écran d'accueil ne l'affiche pas
+    const decoder = new TextDecoder("utf-8");
+    set(
+      organizationsAtom,
+      (response || []).map((o: any) =>
+        o?.logo && Array.isArray(o.logo) ? { ...o, logo: decoder.decode(new Uint8Array(o.logo)) } : o,
+      ),
+    );
     set(organizationsLoadedAtom, true);
   } catch (error) {
     console.error("Failed to fetch organizations:", error);

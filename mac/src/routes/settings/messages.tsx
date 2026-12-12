@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Button, Col, Divider, Form, Input, Row, Space, Typography } from "antd";
 import { useAtom } from "jotai";
-import { MessageOutlined } from "@ant-design/icons";
 import isEmpty from "lodash/isEmpty";
 
 import { organizationAtom } from "src/atoms/organization";
@@ -50,7 +49,6 @@ function SettingsMessages() {
       <Col xs={24} lg={14}>
         <Title level={3} style={{ marginTop: 0 }}>
           <Space>
-            <MessageOutlined />
             Messages d'envoi
           </Space>
         </Title>

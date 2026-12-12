@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { Button, Col, Space, Table, Typography, Row } from "antd";
 import { useAtomValue, useSetAtom } from "jotai";
-import { CalculatorOutlined, CheckSquareOutlined } from "@ant-design/icons";
+import { CheckSquareOutlined } from "@ant-design/icons";
 import { Trans } from "@lingui/react/macro";
 import { useLingui } from "@lingui/react";
 
@@ -29,7 +29,6 @@ function SettingsTaxRates() {
         <Col span={12}>
           <Title level={3} style={{ marginTop: 0 }}>
             <Space>
-              <CalculatorOutlined />
               <Trans>Tax rates</Trans>
             </Space>
           </Title>

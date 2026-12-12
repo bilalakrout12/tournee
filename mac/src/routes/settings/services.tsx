@@ -17,7 +17,6 @@ import {
 } from "antd";
 import { useAtomValue, useSetAtom } from "jotai";
 import {
-  AppstoreOutlined,
   CalendarOutlined,
   DeleteOutlined,
   EditOutlined,
@@ -80,7 +79,6 @@ const SettingsServices = () => {
         <Col flex="auto">
           <Title level={3} style={{ margin: 0 }}>
             <Space>
-              <AppstoreOutlined />
               Prestations
             </Space>
           </Title>

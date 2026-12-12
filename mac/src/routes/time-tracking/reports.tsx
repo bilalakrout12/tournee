@@ -11,7 +11,6 @@ import {
   Button,
   Space,
 } from "antd";
-import { ClockCircleOutlined } from "@ant-design/icons";
 import { Trans } from "@lingui/react/macro";
 import { t } from "@lingui/core/macro";
 import { useAtomValue } from "jotai";
@@ -165,7 +164,6 @@ export default function TimeTrackingReports() {
       <Row>
         <Col span={12}>
           <Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
-            <ClockCircleOutlined style={{ marginRight: 8 }} />
             <Trans>Reports</Trans>
           </Title>
         </Col>

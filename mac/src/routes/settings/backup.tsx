@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Col, Space, Typography, Row, message, Card, Modal } from "antd";
-import { CloudDownloadOutlined, CloudUploadOutlined, DatabaseOutlined } from "@ant-design/icons";
+import { CloudDownloadOutlined, CloudUploadOutlined, } from "@ant-design/icons";
 import { Trans } from "@lingui/react/macro";
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
@@ -61,7 +61,6 @@ function SettingsBackup() {
         <Col span={24}>
           <Title level={3} style={{ marginTop: 0 }}>
             <Space>
-              <DatabaseOutlined />
               <Trans>Backup & restore</Trans>
             </Space>
           </Title>

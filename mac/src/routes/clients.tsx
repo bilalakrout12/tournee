@@ -5,7 +5,7 @@ import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Trans } from "@lingui/react/macro";
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
-import { PhoneOutlined, TeamOutlined, GlobalOutlined } from "@ant-design/icons";
+import { PhoneOutlined, GlobalOutlined } from "@ant-design/icons";
 import isEmpty from "lodash/isEmpty";
 import filter from "lodash/filter";
 import get from "lodash/get";
@@ -50,7 +50,6 @@ const Clients = () => {
       <Row>
         <Col span={12}>
           <Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
-            <TeamOutlined style={{ marginRight: 8 }} />
             <Trans>Clients</Trans>
           </Title>
         </Col>

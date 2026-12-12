@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Button, Col, Divider, Form, Input, Radio, Row, Space, Typography } from "antd";
 import { useAtom } from "jotai";
-import { FileTextOutlined, PlusOutlined } from "@ant-design/icons";
+import { PlusOutlined } from "@ant-design/icons";
 import { useLingui } from "@lingui/react";
 import dayjs from "dayjs";
 import isEmpty from "lodash/isEmpty";
@@ -88,7 +88,6 @@ function SettingsDocuments() {
       <Col xs={24} lg={11}>
         <Title level={3} style={{ marginTop: 0 }}>
           <Space>
-            <FileTextOutlined />
             Textes des devis et factures
           </Space>
         </Title>

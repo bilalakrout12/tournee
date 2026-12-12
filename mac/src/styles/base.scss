@@ -87,7 +87,6 @@ body {
 .t-content h3.ant-typography {
   font-size: 30px !important; font-weight: 700 !important; letter-spacing: -0.028em; line-height: 1.15;
   margin-bottom: 18px !important;
-  .anticon { display: none; }
 }
 .t-content .ant-row h1.ant-typography,
 .t-content .ant-row h2.ant-typography,
@@ -168,9 +167,8 @@ body {
   border-top: 0.5px solid var(--line); padding-inline: 32px !important;
 }
 
-// L'icône masquée laisse une espace devant le titre : on la compense
-.t-content h1.ant-typography:has(> .anticon:first-child),
-.t-content h2.ant-typography:has(> .anticon:first-child),
-.t-content h3.ant-typography:has(> .anticon:first-child) { margin-left: -0.27em; }
 .t-content .ant-col > h3.ant-typography:only-child { margin-bottom: 0 !important; }
 .t-content .ant-row:has(> .ant-col > h3.ant-typography) { margin-bottom: 18px; }
+
+// Logo : léger contour en sombre pour qu'il se détache du fond noir
+@media (prefers-color-scheme: dark) { .brand-ring { stroke-opacity: 0.16; } }
