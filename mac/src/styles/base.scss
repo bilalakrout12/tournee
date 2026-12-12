@@ -167,3 +167,10 @@ body {
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   border-top: 0.5px solid var(--line); padding-inline: 32px !important;
 }
+
+// L'icône masquée laisse une espace devant le titre : on la compense
+.t-content h1.ant-typography:has(> .anticon:first-child),
+.t-content h2.ant-typography:has(> .anticon:first-child),
+.t-content h3.ant-typography:has(> .anticon:first-child) { margin-left: -0.27em; }
+.t-content .ant-col > h3.ant-typography:only-child { margin-bottom: 0 !important; }
+.t-content .ant-row:has(> .ant-col > h3.ant-typography) { margin-bottom: 18px; }
