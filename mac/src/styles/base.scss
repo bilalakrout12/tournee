@@ -193,3 +193,24 @@ body {
 .ant-table-tbody > tr > td:first-child,
 .ant-table-tbody > tr > td.ant-table-cell[style*="text-align: right"],
 .ant-table-tbody > tr > td.ant-table-cell-align-right { white-space: nowrap; }
+
+// ---------- Écran d'accueil : cartes d'entreprise ----------
+.t-org-card {
+  appearance: none; border: 0; width: 100%; height: 100%; min-height: 96px; cursor: pointer;
+  display: flex; align-items: center; gap: 16px; padding: 18px 20px; text-align: left;
+  background: var(--surface); color: var(--fg); border-radius: 14px; font: inherit;
+  box-shadow: inset 0 0 0 0 var(--fg); transition: background 0.15s, box-shadow 0.15s;
+  &:hover { background: var(--surface-2); }
+  &.is-selected { box-shadow: inset 0 0 0 2px var(--fg); }
+  &:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+}
+.t-org-tile {
+  flex: none; width: 56px; height: 56px; border-radius: 12px; display: grid; place-items: center;
+  font-weight: 700; font-size: 18px; letter-spacing: -0.01em; overflow: hidden;
+  &.is-logo { box-shadow: inset 0 0 0 0.5px var(--line); }
+  img { width: 100%; height: 100%; object-fit: contain; padding: 6px; }
+}
+.t-org-text { display: grid; gap: 2px; min-width: 0; }
+.t-org-title { font-size: 16px; font-weight: 700; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-org-sub { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-org-note { font-size: 12px; font-weight: 600; color: var(--fg); margin-top: 2px; }

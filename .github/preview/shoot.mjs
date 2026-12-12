@@ -4,7 +4,7 @@ const BASE = "http://localhost:4173";
 const now = new Date();
 const iso = (d) => d.toISOString().slice(0, 10);
 const day = (n) => iso(new Date(now.getTime() + n * 864e5));
-const LOGO = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#0F2A3D"/><text x="60" y="72" font-size="40" text-anchor="middle" fill="#D8C9AB" font-family="serif">AP</text></svg>').toString("base64");
+const LOGO = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><text x="60" y="58" font-size="26" text-anchor="middle" fill="#FFFFFF" font-family="sans-serif">AQUA</text><text x="60" y="84" font-size="15" text-anchor="middle" fill="#FFFFFF" font-family="sans-serif">PRESTIGE</text></svg>').toString("base64");
 const ORG = { id: "o1", logo: [...Buffer.from(LOGO)], name: "Aqua Prestige Saint-Tropez", email: "contact@aquaprestigesttropez.com", address: "Golfe de Saint-Tropez", currency: "EUR", country: "FR", document_texts: null, pdf_appearance: null, minimum_fraction_digits: 2, invoice_prefix: "F" };
 const INV = [
   ["F-2026-041", "Villa Les Pins", -3, 46500, "sent"], ["F-2026-040", "M. Gregory", -8, 31000, "paid"],
