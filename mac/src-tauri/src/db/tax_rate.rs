@@ -94,8 +94,8 @@ impl Database {
         .bind(&tax_rate.organization_id)
         .bind(&tax_rate.name)
         .bind(&tax_rate.description)
-        .bind(&tax_rate.percentage)
-        .bind(&tax_rate.is_default)
+        .bind(tax_rate.percentage)
+        .bind(tax_rate.is_default)
         .execute(&mut *tx)
         .await?;
 
@@ -149,8 +149,8 @@ impl Database {
         )
         .bind(&updates.name)
         .bind(&updates.description)
-        .bind(&updates.percentage)
-        .bind(&updates.is_default)
+        .bind(updates.percentage)
+        .bind(updates.is_default)
         .bind(tax_rate_id)
         .execute(&mut *tx)
         .await?;

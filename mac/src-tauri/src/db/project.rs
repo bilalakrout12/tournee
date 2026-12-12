@@ -101,9 +101,9 @@ impl Database {
         .bind(&project.organization_id)
         .bind(&project.name)
         .bind(&project.client_id)
-        .bind(&project.start_date)
-        .bind(&project.end_date)
-        .bind(&project.archived_at)
+        .bind(project.start_date)
+        .bind(project.end_date)
+        .bind(project.archived_at)
         .execute(&self.pool)
         .await?;
 
@@ -129,21 +129,21 @@ impl Database {
         }
         if updates.start_date.is_some() {
             sqlx::query("UPDATE projects SET startDate = ? WHERE id = ?")
-                .bind(&updates.start_date)
+                .bind(updates.start_date)
                 .bind(project_id)
                 .execute(&self.pool)
                 .await?;
         }
         if updates.end_date.is_some() {
             sqlx::query("UPDATE projects SET endDate = ? WHERE id = ?")
-                .bind(&updates.end_date)
+                .bind(updates.end_date)
                 .bind(project_id)
                 .execute(&self.pool)
                 .await?;
         }
         if updates.archived_at.is_some() {
             sqlx::query("UPDATE projects SET archivedAt = ? WHERE id = ?")
-                .bind(&updates.archived_at)
+                .bind(updates.archived_at)
                 .bind(project_id)
                 .execute(&self.pool)
                 .await?;

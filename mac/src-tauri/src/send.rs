@@ -8,6 +8,7 @@
 //!   le PDF est copié dans le presse-papier (⌘V pour le joindre).
 //! - WhatsApp : conversation ouverte via `whatsapp://send` (ou WhatsApp Web si
 //!   l'app n'est pas installée), le PDF est copié dans le presse-papier.
+//!
 //! Aucun mot de passe n'est stocké dans l'application.
 
 use std::path::PathBuf;
