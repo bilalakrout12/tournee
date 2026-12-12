@@ -1097,7 +1097,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.14.1';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -3251,16 +3251,26 @@ function openAddNeed() {
 }
 function openBuy(needId) {
   const n = S.needs[needId]; if (!n) return;
-  const p = S.pools[n.poolId], pr = S.products[n.productId];
-  const vars = pr && Array.isArray(pr.variants) ? pr.variants : [];
+  const p = S.pools[n.poolId];
   const priceStr = z => z != null && z !== '' ? String(z).replace('.', ',') : '';
+  const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const hasVars = x => x && Array.isArray(x.variants) && x.variants.some(v => v && v.name);
+  const all = Object.values(S.products).filter(x => x && x.name).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  // Produit du besoin ; s'il n'a pas de marque, un produit du même nom qui en a (ex. créé sur le Mac)
+  let start = S.products[n.productId] || null;
+  if (!hasVars(start)) {
+    const key = norm(start ? start.name : n.name), words = key.split(' ').filter(w => w.length > 2);
+    const twin = all.find(x => hasVars(x) && norm(x.name) === key) || all.find(x => hasVars(x) && words.length && words.every(w => norm(x.name).includes(w)));
+    if (twin) start = twin;
+  }
   const el = openSheet({
     title: 'Valider l’achat',
     html: `<form class="form" id="bform" novalidate>
       <p><b>${esc(n.name)}</b> pour <b>${esc(p ? p.name : 'client inconnu')}</b></p>
-      <div class="f"><span>Quantité achetée <small>(${esc(pr ? packName(pr) : (n.unit || 'conditionnement'))})</small></span>${stepper({ attr: 'name="qty"', value: Math.max(1, Math.round(+n.qty || 1)), min: 1, max: 20, slider: true, label: 'Nombre de conditionnements achetés' })}</div>
-      ${vars.length ? `<div class="f"><span>Magasin ou marque</span><div class="picklist" role="radiogroup" aria-label="Magasin ou marque">${vars.map((v, i) => `<label><input type="radio" name="variant" value="${esc(v.id)}" ${i === 0 ? 'checked' : ''}><span class="pl-check"></span><span class="pl-name">${esc(v.name)}</span><span class="pl-price">${v.price != null && v.price !== '' ? eur(v.price) : '–'}</span></label>`).join('')}<label><input type="radio" name="variant" value=""><span class="pl-check"></span><span class="pl-name">Autre prix</span><span class="pl-price">saisie manuelle</span></label></div><small>Le magasin n’apparaît pas sur la facture.</small></div>` : ''}
-      <div class="grid2"><label class="f" data-req="price"><span>Prix de vente par ${esc(pr ? packName(pr) : 'conditionnement')} (€)</span><input name="price" inputmode="decimal" value="${esc(priceStr(vars.length ? vars[0].price : pr && pr.price))}"></label>
+      <label class="f"><span>Produit acheté</span><select name="prod">${start ? '' : '<option value="">Produit non référencé</option>'}${all.map(x => `<option value="${esc(x.id)}" ${start && x.id === start.id ? 'selected' : ''}>${esc(x.name)}${hasVars(x) ? ` · ${x.variants.filter(v => v && v.name).length} marque${x.variants.filter(v => v && v.name).length > 1 ? 's' : ''}` : ''}</option>`).join('')}</select></label>
+      <div class="f"><span id="b-qlab"></span>${stepper({ attr: 'name="qty"', value: Math.max(1, Math.round(+n.qty || 1)), min: 1, max: 20, slider: true, label: 'Nombre de conditionnements achetés' })}</div>
+      <div class="f"><span>Magasin ou marque</span><div id="b-vars"></div></div>
+      <div class="grid2"><label class="f" data-req="price"><span id="b-plab"></span><input name="price" inputmode="decimal"></label>
       <label class="f"><span>Date d’achat</span><input type="date" name="date" value="${today()}"></label></div>
       <div class="result" id="b-total"></div>
       <p class="hint">La ligne est ajoutée à la facturation de ${esc(p ? p.name : 'ce client')} pour le mois de l’achat.</p>
@@ -3268,11 +3278,23 @@ function openBuy(needId) {
     foot: `<button class="btn primary" data-v="save">Valider l’achat et facturer</button>`
   });
   const f = $('#bform', el);
+  const prod = () => S.products[f.elements.prod.value] || null;
+  const vars = () => { const x = prod(); return hasVars(x) ? x.variants.filter(v => v && v.name) : []; };
+  const pack = () => { const x = prod(); return x ? packName(x) : (n.unit || 'conditionnement'); };
   const tot = () => { const q = L.num(f.elements.qty.value), pu = L.num(f.elements.price.value); $('#b-total', el).innerHTML = q != null && pu != null ? `<span>À facturer à ${esc(p ? p.name : 'ce client')}</span><b>${eur(q * pu)}</b><small>${nf(q, 0)} × ${eur(pu)}</small>` : '<span>Renseigne le prix de vente.</span>'; };
-  const chosen = () => { const r = f.querySelector('input[name="variant"]:checked'); return r && r.value ? vars.find(v => v.id === r.value) || null : null; };
+  const chosen = () => { const r = f.querySelector('input[name="variant"]:checked'); return r && r.value ? vars().find(v => v.id === r.value) || null : null; };
   const setManual = () => { const m = f.querySelector('input[name="variant"][value=""]'); if (m) m.checked = true; };
-  tot();
+  const paint = () => {
+    const vs = vars(), x = prod();
+    $('#b-qlab', el).innerHTML = `Quantité achetée <small>(${esc(pack())})</small>`;
+    $('#b-plab', el).textContent = `Prix de vente par ${pack()} (€)`;
+    $('#b-vars', el).innerHTML = `<div class="picklist" role="radiogroup" aria-label="Magasin ou marque">${vs.map((v, i) => `<label><input type="radio" name="variant" value="${esc(v.id)}" ${i === 0 ? 'checked' : ''}><span class="pl-check"></span><span class="pl-name">${esc(v.name)}</span><span class="pl-price">${v.price != null && v.price !== '' ? eur(v.price) : '–'}</span></label>`).join('')}<label><input type="radio" name="variant" value="" ${vs.length ? '' : 'checked'}><span class="pl-check"></span><span class="pl-name">Autre prix</span><span class="pl-price">saisie manuelle</span></label></div>${vs.length ? '<small>Le magasin n’apparaît pas sur la facture.</small>' : `<small>${x ? 'Aucune marque pour ce produit : ajoute-les dans Réglages › Catalogue produits (ou sur le Mac, page Produits).' : 'Choisis le produit pour voir ses marques.'}</small>`}`;
+    f.elements.price.value = priceStr(vs.length ? vs[0].price : x && x.price);
+    tot();
+  };
+  paint();
   f.addEventListener('change', e => {
+    if (e.target.name === 'prod') { paint(); return; }
     if (e.target.name !== 'variant') return;
     const v = chosen();
     if (v) f.elements.price.value = priceStr(v.price);
@@ -3287,11 +3309,11 @@ function openBuy(needId) {
     if (!e.target.closest('[data-v="save"]')) return;
     const qty = Math.max(1, Math.round(+f.elements.qty.value || 1)), price = L.num(f.elements.price.value), date = f.elements.date.value || today();
     if (price == null) { f.querySelector('[data-req="price"]').classList.add('missing'); return; }
-    const lid = uid();
+    const x = prod(), v = chosen(), lid = uid();
     closeSheet();
     const ops = [
-      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: n.name, qty, unit: pr ? packName(pr) : (n.unit || ''), unitPrice: price, ...(chosen() ? { variant: chosen().name } : {}) }),
-      upd('needs', needId, { status: 'bought', boughtAt: date, lineId: lid, qty })
+      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: x ? x.name : n.name, qty, unit: pack(), unitPrice: price, ...(v ? { variant: v.name } : {}) }),
+      upd('needs', needId, { status: 'bought', boughtAt: date, lineId: lid, qty, ...(x && x.id !== n.productId ? { productId: x.id, name: x.name } : {}) })
     ];
     await run(ops, 'Achat facturé · à apporter au prochain passage');
   });
@@ -3507,7 +3529,7 @@ function quoteMessage(q, org) {
 function openQuote() {
   const org = macOrg();
   if (!org) {
-    openSheet({ title: 'Nouveau devis', html: `<div class="callout"><b>Réglages du Mac pas encore copiés</b><p>Ouvre Tournée Mac une fois, connecté à Tournée (encart en haut de la page Factures). Il copie ton entreprise, tes prestations, tes clients et ta numérotation ; ensuite les devis se font ici, même Mac éteint.</p></div>` });
+    openSheet({ title: 'Nouveau devis', html: `<div class="callout"><b>Le Mac n’a pas encore copié ses réglages</b><p>Il faut la dernière version de Tournée Mac (à retélécharger), ouverte sur ton entreprise et connectée dans l’encart Tournée en haut de la page Factures. Sous le bouton « Préparer les factures », elle affiche alors « Devis sur l’iPhone prêts ». Ensuite les devis se font ici, même Mac éteint.</p></div>` });
     return;
   }
   const services = ((S.mac.services || {}).list || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'));

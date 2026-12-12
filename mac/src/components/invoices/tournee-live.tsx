@@ -5,6 +5,7 @@ import { useLingui } from "@lingui/react";
 import { useAtomValue } from "jotai";
 
 import { organizationAtom } from "src/atoms/organization";
+import { getMirror, subscribeMirror } from "src/utils/remote";
 import { getFormattedNumber } from "src/utils/currencies";
 import {
   cloudSignIn,
@@ -32,6 +33,7 @@ const TourneeLive = ({ onPrepare }: { onPrepare: (month: string) => void }) => {
   const { i18n } = useLingui();
   const organization = useAtomValue(organizationAtom);
   const cloud = useSyncExternalStore(subscribeCloud, getCloud);
+  const mirror = useSyncExternalStore(subscribeMirror, getMirror);
   const [month, setMonth] = useState(defaultMonth);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +132,20 @@ const TourneeLive = ({ onPrepare }: { onPrepare: (month: string) => void }) => {
             {updated && (
               <Text type="secondary" style={{ fontSize: 12 }}>
                 Synchronisé avec l'iPhone · {updated}
+              </Text>
+            )}
+            {mirror.error ? (
+              <Text type="danger" style={{ fontSize: 12 }}>
+                Devis sur l'iPhone : copie impossible ({mirror.error})
+              </Text>
+            ) : mirror.at ? (
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                Devis sur l'iPhone prêts · réglages copiés à{" "}
+                {new Date(mirror.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+              </Text>
+            ) : (
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                Copie des réglages pour les devis iPhone…
               </Text>
             )}
           </Space>

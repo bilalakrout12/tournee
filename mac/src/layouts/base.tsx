@@ -64,10 +64,12 @@ export default function BaseLayout() {
           messageApi.success(n > 1 ? `${n} devis faits sur l'iPhone ajoutés` : "Devis fait sur l'iPhone ajouté");
           if (window.location.pathname.startsWith("/quotes")) refreshInvoices("quote");
         }
-        await pushMirror(organizationId);
       } catch (error) {
-        console.error("Synchronisation des devis :", error);
+        console.error("Reprise des devis de l'iPhone :", error);
+        if (alive) messageApi.error(`Devis de l'iPhone non repris : ${String((error as any)?.message || error)}`);
       }
+      // Copie des réglages toujours tentée, même si la reprise des devis a échoué
+      await pushMirror(organizationId);
     };
     run();
     const timer = window.setInterval(run, 60_000);

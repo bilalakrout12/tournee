@@ -11,6 +11,22 @@ import { parseDocumentTexts } from "src/utils/documents";
 import { parseTemplates } from "src/utils/messages";
 import { clientEmails } from "src/utils/tournee";
 
+// État de la dernière copie, affiché dans l'encart Tournée (page Factures)
+export type MirrorStatus = { at: number | null; error: string };
+let mirror: MirrorStatus = { at: null, error: "" };
+const mirrorListeners = new Set<() => void>();
+const setMirror = (m: MirrorStatus) => {
+  mirror = m;
+  mirrorListeners.forEach((l) => l());
+};
+export const subscribeMirror = (l: () => void) => {
+  mirrorListeners.add(l);
+  return () => {
+    mirrorListeners.delete(l);
+  };
+};
+export const getMirror = () => mirror;
+
 const LOGO_MAX = 600_000; // un document Firestore est limité à 1 Mo
 const lastKey = (orgId: string, part: string) => `tournee-mac-mirror:${orgId}:${part}`;
 
@@ -40,6 +56,16 @@ const putIfChanged = async (orgId: string, part: string, data: Record<string, un
 
 export const pushMirror = async (organizationId: string) => {
   if (!isCloudReady()) return;
+  try {
+    await pushMirrorNow(organizationId);
+    setMirror({ at: Date.now(), error: "" });
+  } catch (error: any) {
+    console.error("Copie des réglages pour l'iPhone :", error);
+    setMirror({ at: mirror.at, error: String(error?.message || error) });
+  }
+};
+
+const pushMirrorNow = async (organizationId: string) => {
   const org = await invoke<any>("get_organization", { organizationId });
   if (!org) return;
   const logo = decodeLogo(org.logo);
