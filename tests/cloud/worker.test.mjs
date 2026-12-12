@@ -218,11 +218,15 @@ describe('e-mails (/send)', () => {
     assert.deepEqual(m.cmds.slice(0, 5), ['EHLO tournee.app', 'AUTH smtp-user', 'MAIL FROM:<contact@exemple.fr>', 'RCPT TO:<client@exemple.fr>', 'RCPT TO:<copie@exemple.fr>']);
     assert.match(m.data, /From: Aqua Test <contact@exemple\.fr>/);
     assert.match(m.data, /Subject: =\?UTF-8\?B\?/);
+    assert.doesNotMatch(m.data, /Content-ID:/, 'aucune image jointe : le logo vient du site, comme dans Gmail');
     assert.match(m.data, /filename="Facture F-12\.pdf"/);
-    assert.match(m.data, /Content-ID: <logo@tournee>/);
+    const html = Buffer.from(m.data.split('Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n')[1].split('--')[0].replace(/\r\n/g, ''), 'base64').toString();
+    assert.match(html, /class="gmail_signature"/, 'signature Gmail');
+    assert.match(html, /https:\/\/aquaprestigesttropez\.com\/logo\.png/);
+    assert.match(html, /<div>Bonjour,<\/div><div>\.<\/div><div>Fin<\/div>/, 'une ligne par bloc, comme Gmail');
     assert.doesNotMatch(m.data, /\r\n\.\r\n/, 'une ligne « . » est doublée pour ne pas couper le message');
     const text = m.data.split('Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n')[1].split('--')[0].replace(/\r\n/g, '');
-    assert.match(Buffer.from(text, 'base64').toString(), /Fin\n\n--\nSignature test$/);
+    assert.match(Buffer.from(text, 'base64').toString(), /Fin\n\n\[image: Aqua Prestige Saint-Tropez\][\s\S]*Instagram\n<https:\/\/www\.instagram\.com\/aquaprestigesttropez\/>$/);
     const log = [...B.docs.keys()].filter(k => k.startsWith('mail_log/'));
     assert.ok(log.length >= 1);
   });

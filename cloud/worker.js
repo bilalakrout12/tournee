@@ -1,5 +1,6 @@
 import { connect } from 'cloudflare:sockets';
 import { MONTHS_FR, monthIdx, makePeriod, quotePeriod, normClientName } from './shared.js';
+import { gmailHtml, gmailText } from './signature.js';
 // Tournée — connecteur pour Claude (serveur MCP sur Cloudflare Workers)
 // Permet de créer un devis en une phrase, Mac éteint : lit les réglages copiés par Tournée Mac
 // (users/<uid>/mac/*), crée le devis dans users/<uid>/quotes (repris ensuite par le Mac, même
@@ -662,7 +663,6 @@ async function routeApi(req, env) {
 const b64 = s => btoa(unescape(encodeURIComponent(s)));
 const hdr = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`;
 const wrap76 = s => s.replace(/.{1,76}/g, m => m + '\r\n');
-const htmlOf = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/\n/g, '<br>');
 const addrOk = a => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(String(a || '').trim());
 function buildMime({ fromName, from, to, cc, subject, text, html, attachments, inline }) {
   const id = () => 'b' + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -714,13 +714,11 @@ async function sendMail(env, { to, cc, subject, text, attachments, from }) {
   if (!to.length || ![...to, ...cc].every(addrOk)) throw new Error('Adresse e-mail invalide.');
   if (!subject || !text) throw new Error('Objet et message obligatoires.');
   const fs = fsApi(env); const org = (await fs.get('mac/org')) || {};
-  const sig = String(((org.messages || {}).signature) || '').trim() || [org.name, [org.phone, org.website].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
-  const logo = org.logoJpeg && org.logoJpeg.b64 ? { cid: 'logo@tournee', filename: 'logo.jpg', contentType: 'image/jpeg', b64: org.logoJpeg.b64 } : null;
-  const fullText = sig ? `${text}\n\n--\n${sig}` : text;
-  const html = `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#17191C">${htmlOf(text)}${sig || logo ? `<br><br><div style="color:#4a4f57;font-size:14px">${sig ? htmlOf(sig) : ''}${logo ? `<br><img src="cid:${logo.cid}" alt="${htmlOf(org.name || '')}" style="max-width:160px;max-height:90px;margin-top:8px">` : ''}</div>` : ''}</div>`;
+  // Même mise en forme et même signature que les e-mails écrits dans Gmail
+  const fullText = gmailText(text), html = gmailHtml(text);
   const fromAddr = from || env.SMTP_FROM || env.SMTP_USER, fromName = env.SMTP_NAME || org.name || fromAddr;
   const bcc = (env.SMTP_BCC || '').split(',').map(x => x.trim()).filter(addrOk);
-  const data = buildMime({ fromName, from: fromAddr, to, cc, subject, text: fullText, html, attachments, inline: logo ? [logo] : [] });
+  const data = buildMime({ fromName, from: fromAddr, to, cc, subject, text: fullText, html, attachments, inline: [] });
   if (data.length > 18e6) throw new Error('Pièces jointes trop lourdes (max ~13 Mo).');
   const logId = newId();
   try {
