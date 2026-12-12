@@ -144,6 +144,11 @@ const pushMirrorNow = async (organizationId: string) => {
 };
 
 let importing = false;
+/** Date « AAAA-MM-JJ » de l'iPhone → millisecondes (aujourd'hui si illisible) */
+const msOf = (iso: unknown, fallback: number | null) => {
+  const t = new Date(String(iso || "")).getTime();
+  return Number.isFinite(t) ? t : fallback;
+};
 /** Reprend dans la base du Mac les devis faits sur l'iPhone ; renvoie le nombre de devis repris */
 export const importRemoteQuotes = async (organizationId: string): Promise<number> => {
   if (importing || !isCloudReady()) return 0;
@@ -164,74 +169,81 @@ export const importRemoteQuotes = async (organizationId: string): Promise<number
   if (!pending.length) return 0;
   importing = true;
   let done = 0;
+  const failures: string[] = [];
   try {
     const existing = await invoke<any[]>("get_invoices", { organizationId, kind: "quote" });
     for (const q of pending as any[]) {
-      // Déjà repris (coupure réseau avant la marque) : on remet juste la marque
-      const twin = (existing || []).find((inv) => inv.importKey === `iphone:${q.id}`);
-      if (twin) {
-        await markQuoteImported(q.id, twin.id);
-        continue;
-      }
-      let clientId = q.client?.macId || null;
-      if (clientId) {
-        const found = await invoke<any>("get_client", { clientId }).catch(() => null);
-        if (!found) clientId = null;
-      }
-      if (!clientId) {
-        const created = await invoke<any>("create_client", {
-          client: {
+      try {
+        // Déjà repris (coupure réseau avant la marque) : on remet juste la marque
+        const twin = (existing || []).find((inv) => inv.importKey === `iphone:${q.id}`);
+        if (twin) {
+          await markQuoteImported(q.id, twin.id);
+          continue;
+        }
+        let clientId = q.client?.macId || null;
+        if (clientId) {
+          const found = await invoke<any>("get_client", { clientId }).catch(() => null);
+          if (!found) clientId = null;
+        }
+        if (!clientId) {
+          const created = await invoke<any>("create_client", {
+            client: {
+              id: nanoid(),
+              organizationId,
+              name: normClientName(q.client?.name || "Client", q.client?.civility).name || "Client",
+              code: generateClientCode(q.client?.name || "Client"),
+              address: q.client?.address || null,
+              emails: JSON.stringify(q.client?.email ? [q.client.email] : []),
+              phone: q.client?.phone || null,
+              website: null,
+              registration_number: null,
+              vatin: null,
+              civility: normClientName(q.client?.name || "Client", q.client?.civility).civility || null,
+            },
+          });
+          clientId = created.id;
+        }
+        const details = q.details || {};
+        const cents = Math.round((Number(details.pricePerPassage) || 0) * 100);
+        const created = await invoke<any>("create_invoice", {
+          invoice: {
             id: nanoid(),
             organizationId,
-            name: normClientName(q.client?.name || "Client", q.client?.civility).name || "Client",
-            code: generateClientCode(q.client?.name || "Client"),
-            address: q.client?.address || null,
-            emails: JSON.stringify(q.client?.email ? [q.client.email] : []),
-            phone: q.client?.phone || null,
-            website: null,
-            registration_number: null,
-            vatin: null,
-            civility: normClientName(q.client?.name || "Client", q.client?.civility).civility || null,
+            number: q.number,
+            state: q.acceptedAt ? "accepted" : q.sentAt ? "sent" : "draft",
+            clientId,
+            date: msOf(q.date, Date.now()),
+            dueDate: q.validUntil ? msOf(q.validUntil, null) : null,
+            currency: q.currency || "EUR",
+            customerNotes: q.notes || null,
+            overdueCharge: 0,
+            total: cents,
+            taxTotal: 0,
+            subTotal: cents,
+            lineItems: [],
+            kind: "quote",
+            subject: q.subject || null,
+            quoteDetails: JSON.stringify({
+              serviceId: details.serviceId || null,
+              title: details.title || "",
+              included: details.included || "",
+              pricePerPassage: Number(details.pricePerPassage) || 0,
+              schedule: details.schedule || [],
+            }),
+            importKey: `iphone:${q.id}`,
           },
         });
-        clientId = created.id;
+        await markQuoteImported(q.id, created.id);
+        if (q.acceptedAt) await markQuoteAcceptedOnMac(q.id);
+        done += 1;
+      } catch (error: any) {
+        // Un devis en échec ne bloque pas les suivants ; il sera retenté à la prochaine passe
+        failures.push(`${q.number} : ${String(error?.message || error)}`);
       }
-      const details = q.details || {};
-      const cents = Math.round((Number(details.pricePerPassage) || 0) * 100);
-      const created = await invoke<any>("create_invoice", {
-        invoice: {
-          id: nanoid(),
-          organizationId,
-          number: q.number,
-          state: q.acceptedAt ? "accepted" : q.sentAt ? "sent" : "draft",
-          clientId,
-          date: new Date(q.date).getTime(),
-          dueDate: q.validUntil ? new Date(q.validUntil).getTime() : null,
-          currency: q.currency || "EUR",
-          customerNotes: q.notes || null,
-          overdueCharge: 0,
-          total: cents,
-          taxTotal: 0,
-          subTotal: cents,
-          lineItems: [],
-          kind: "quote",
-          subject: q.subject || null,
-          quoteDetails: JSON.stringify({
-            serviceId: details.serviceId || null,
-            title: details.title || "",
-            included: details.included || "",
-            pricePerPassage: Number(details.pricePerPassage) || 0,
-            schedule: details.schedule || [],
-          }),
-          importKey: `iphone:${q.id}`,
-        },
-      });
-      await markQuoteImported(q.id, created.id);
-      if (q.acceptedAt) await markQuoteAcceptedOnMac(q.id);
-      done += 1;
     }
   } finally {
     importing = false;
   }
+  if (failures.length) throw new Error(failures.join(" ; "));
   return done;
 };
