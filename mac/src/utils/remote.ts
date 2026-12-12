@@ -4,12 +4,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { nanoid } from "nanoid";
 
-import { getCloud, isCloudReady, markQuoteImported, putMac } from "src/utils/cloud";
+import { getCloud, isCloudReady, markQuoteAcceptedOnMac, markQuoteImported, putMac } from "src/utils/cloud";
 import { generateClientCode } from "src/utils/client";
 import { parseAppearance } from "src/utils/appearance";
 import { parseDocumentTexts } from "src/utils/documents";
 import { parseTemplates } from "src/utils/messages";
 import { clientEmails } from "src/utils/tournee";
+import { normClientName } from "src/utils/names";
 
 // État de la dernière copie, affiché dans l'encart Tournée (page Factures)
 export type MirrorStatus = { at: number | null; error: string };
@@ -146,6 +147,17 @@ let importing = false;
 /** Reprend dans la base du Mac les devis faits sur l'iPhone ; renvoie le nombre de devis repris */
 export const importRemoteQuotes = async (organizationId: string): Promise<number> => {
   if (importing || !isCloudReady()) return 0;
+  // Devis déjà repris puis acceptés sur l'iPhone : état « Accepté » dans le Mac
+  for (const q of Object.values(getCloud().quotes) as any[]) {
+    if (q.macId && q.acceptedAt && !q.macAccepted && q.organizationId === organizationId) {
+      try {
+        await invoke("update_invoice_state", { invoiceId: q.macId, state: "accepted" });
+        await markQuoteAcceptedOnMac(q.id);
+      } catch (error) {
+        console.error("Devis accepté non reporté :", error);
+      }
+    }
+  }
   const pending = Object.values(getCloud().quotes)
     .filter((q: any) => !q.macId && q.organizationId === organizationId && q.number)
     .sort((a: any, b: any) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
@@ -171,7 +183,7 @@ export const importRemoteQuotes = async (organizationId: string): Promise<number
           client: {
             id: nanoid(),
             organizationId,
-            name: q.client?.name || "Client",
+            name: normClientName(q.client?.name || "Client", q.client?.civility).name || "Client",
             code: generateClientCode(q.client?.name || "Client"),
             address: q.client?.address || null,
             emails: JSON.stringify(q.client?.email ? [q.client.email] : []),
@@ -179,7 +191,7 @@ export const importRemoteQuotes = async (organizationId: string): Promise<number
             website: null,
             registration_number: null,
             vatin: null,
-            civility: q.client?.civility || null,
+            civility: normClientName(q.client?.name || "Client", q.client?.civility).civility || null,
           },
         });
         clientId = created.id;
@@ -191,7 +203,7 @@ export const importRemoteQuotes = async (organizationId: string): Promise<number
           id: nanoid(),
           organizationId,
           number: q.number,
-          state: q.sentAt ? "sent" : "draft",
+          state: q.acceptedAt ? "accepted" : q.sentAt ? "sent" : "draft",
           clientId,
           date: new Date(q.date).getTime(),
           dueDate: q.validUntil ? new Date(q.validUntil).getTime() : null,
@@ -215,6 +227,7 @@ export const importRemoteQuotes = async (organizationId: string): Promise<number
         },
       });
       await markQuoteImported(q.id, created.id);
+      if (q.acceptedAt) await markQuoteAcceptedOnMac(q.id);
       done += 1;
     }
   } finally {

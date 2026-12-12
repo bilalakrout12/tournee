@@ -8,6 +8,7 @@ import keyBy from "lodash/keyBy";
 import map from "lodash/map";
 import reject from "lodash/reject";
 import { invoke } from "@tauri-apps/api/core";
+import { normClientName } from "src/utils/names";
 
 import omit from "lodash/omit";
 
@@ -66,6 +67,12 @@ export const clientAtom = atom(
           ? JSON.stringify(newValues.emails)
           : newValues.emails,
       };
+      // Nom uniformisé : civilité à part, « NOM Prénom »
+      if (processedValues.name) {
+        const n = normClientName(processedValues.name, processedValues.civility);
+        processedValues.name = n.name || processedValues.name;
+        processedValues.civility = n.civility || null;
+      }
 
       if (!clientId) {
         // Insert

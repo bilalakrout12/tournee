@@ -202,6 +202,45 @@ function quoteMessage(q, org) {
 }
 
 
+// Noms de clients au format « M. NOM Prénom » (civilité à part si le support la gère)
+const NAME_CIV = [
+  [/^(?:m(?:onsieur)?|mr)\.?\s*(?:et|&|and|\+)\s*(?:mme|madame|mrs|ms)\.?(?:\s+|$)/i, 'M. et Mme'],
+  [/^(?:mme|madame|mrs|ms)\.?(?:\s+|$)/i, 'Mme'],
+  [/^(?:mlle|mademoiselle|miss)\.?(?:\s+|$)/i, 'Mlle'],
+  [/^(?:monsieur|mr|m)\.?(?:\s+|$)/i, 'M.'],
+];
+const NAME_ORG = /\b(sas|sasu|sarl|sci|sa|eurl|snc|scp|ltd|gmbh|bv|inc|succession|indivision|soci[ée]t[ée]|syndic|copropri[ée]t[ée]|r[ée]sidence|h[ôo]tel|camping|association|mairie|domaine|villa|mas|bastide|ch[âa]teau|golf|club|agence|conciergerie|test)\b/i;
+function civOf(s) {
+  const t = String(s || '').trim().replace(/\s+/g, ' ');
+  for (const [re, c] of NAME_CIV) { const m = t.match(re); if (m && (m[0].length === t.length || /\s$/.test(m[0]))) return { civ: c, rest: t.slice(m[0].length).trim() }; }
+  return { civ: '', rest: t };
+}
+const capWord = w => /^(&|et|and|\+)$/i.test(w) ? (w.toLowerCase() === 'and' ? '&' : w.toLowerCase()) : w.split(/([-'’])/).map(p => /^[-'’]$/.test(p) || !p ? p : p.charAt(0).toLocaleUpperCase('fr-FR') + p.slice(1).toLocaleLowerCase('fr-FR')).join('');
+const isUpperWord = w => /\p{L}{2,}/u.test(w) && w === w.toLocaleUpperCase('fr-FR');
+/** → { civility, name, full, ambiguous, org } ; civility existante utilisée si le nom n'en contient pas */
+function normClientName(rawName, rawCiv) {
+  const c1 = civOf(rawName), c0 = civOf((rawCiv || '') + ' ');
+  const civility = c1.civ || c0.civ || '';
+  let rest = c1.rest.replace(/\s*,\s*/g, ' ').trim();
+  if (!rest) return { civility, name: '', full: civility, ambiguous: true, org: false };
+  if (NAME_ORG.test(rest)) { const name = rest; return { civility: '', name, full: name, ambiguous: false, org: true }; }
+  const words = rest.split(' ');
+  let fam = [], first = [], ambiguous = false;
+  const up = words.map(isUpperWord);
+  if (up.some(Boolean)) {
+    // Mots en capitales = nom de famille (où qu'ils soient), le reste = prénom(s)
+    words.forEach((w, i) => (up[i] && !/^(&|ET)$/.test(w) ? fam : first).push(w));
+    if (!fam.length) { fam = [words[0]]; first = words.slice(1); }
+  } else if (words.length === 1) {
+    fam = words;
+  } else {
+    // Rien en capitales : on suppose « Prénom Nom » (à vérifier)
+    fam = [words[words.length - 1]]; first = words.slice(0, -1); ambiguous = true;
+  }
+  const name = [fam.map(w => w.toLocaleUpperCase('fr-FR')).join(' '), first.map(capWord).join(' ')].filter(Boolean).join(' ');
+  return { civility, name, full: [civility, name].filter(Boolean).join(' '), ambiguous, org: false };
+}
+
 // ---------- Logo : JPEG préparé par le Mac (mac/org.logoJpeg) ----------
 const b64bytes = b64 => { const bin = atob(b64), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
 function logoFromMirror(org) {
@@ -311,7 +350,7 @@ const TOOLS = [
       properties: {
         client: {
           type: 'object', description: 'Client existant (id_mac renvoyé par chercher_clients) ou nouveau client (nom obligatoire).',
-          properties: { id_mac: { type: 'string' }, nom: { type: 'string' }, civilite: { type: 'string', description: 'M., Mme, M. et Mme…' }, adresse: { type: 'string', description: 'Sur plusieurs lignes si besoin' }, email: { type: 'string' }, telephone: { type: 'string' } }
+          properties: { id_mac: { type: 'string' }, nom: { type: 'string', description: 'Format « NOM Prénom » (nom de famille en capitales), sans civilité' }, civilite: { type: 'string', description: 'M., Mme, M. et Mme…' }, adresse: { type: 'string', description: 'Sur plusieurs lignes si besoin' }, email: { type: 'string' }, telephone: { type: 'string' } }
         },
         id_prestation: { type: 'string', description: 'Prestation du catalogue (lister_prestations), facultatif' },
         prestation: { type: 'string', description: 'Titre de la prestation, ex. « Entretien complet »' },
@@ -345,10 +384,10 @@ async function runTool(name, a, env, origin) {
   if (name === 'chercher_clients') {
     const [cl, pools] = await Promise.all([fs.get('mac/clients'), fs.list('pools')]);
     const mac = ((cl && cl.list) || []).map(c => ({ source: 'Tournée Mac', id_mac: c.id, nom: c.name, civilite: c.civility || '', adresse: c.address || '', email: c.email || '', telephone: c.phone || '' }));
-    const fiches = pools.filter(p => !p.demo && p.name).map(p => ({ source: 'fiche iPhone', id_mac: p.ardoiseId || null, nom: p.name, civilite: '', adresse: p.address || '', email: p.email || '', telephone: p.phone || '' }));
+    const fiches = pools.filter(p => !p.demo && p.name).map(p => { const nn = normClientName(p.name); return { source: 'fiche iPhone', id_mac: p.ardoiseId || null, nom: nn.name || p.name, civilite: nn.civility, adresse: p.address || '', email: p.email || '', telephone: p.phone || '' }; });
     const q = norm(a && a.recherche);
     const all = [...mac, ...fiches].filter(c => !q || q.split(' ').every(w => norm([c.nom, c.adresse, c.email, c.telephone].join(' ')).includes(w)));
-    return { nombre: all.length, clients: all.slice(0, 25) };
+    return { nombre: all.length, clients: all.slice(0, 60) };
   }
   if (name === 'lister_prestations') {
     const s = await fs.get('mac/services');
@@ -361,7 +400,8 @@ async function runTool(name, a, env, origin) {
     if (c.id_mac) { const cl = await fs.get('mac/clients'); const m = ((cl && cl.list) || []).find(x => x.id === c.id_mac); if (m) client = { macId: m.id, name: m.name, civility: m.civility || '', address: m.address || '', email: m.email || '', phone: m.phone || '' }; }
     if (!client) {
       if (!c.nom) throw new Error('Il faut le nom du client (ou son id_mac).');
-      client = { macId: null, name: c.nom, civility: c.civilite || '', address: c.adresse || '', email: c.email || '', phone: c.telephone || '' };
+      const nn = normClientName(c.nom, c.civilite);
+      client = { macId: null, name: nn.name || c.nom, civility: nn.civility, address: c.adresse || '', email: c.email || '', phone: c.telephone || '' };
     } else {
       // Compléments fournis dans la demande (ex. e-mail manquant sur la fiche)
       if (c.email && !client.email) client.email = c.email;

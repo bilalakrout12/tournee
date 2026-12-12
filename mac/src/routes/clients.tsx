@@ -1,4 +1,4 @@
-import { useEffect, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { Button, Col, Input, Space, Table, Typography, Row, Tag, Tooltip } from "antd";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -15,6 +15,8 @@ import toString from "lodash/toString";
 
 import { clientsAtom, setClientsAtom } from "src/atoms/client";
 import ClientForm from "src/components/clients/form";
+import NormalizeNamesModal from "src/components/clients/normalize-modal";
+import { fullClientName } from "src/utils/names";
 
 const { Title } = Typography;
 
@@ -26,6 +28,7 @@ const Clients = () => {
   const clients = useAtomValue(clientsAtom);
   const setClients = useSetAtom(setClientsAtom);
   const [search, setSearch] = useAtom(searchAtom);
+  const [normalizeOpen, setNormalizeOpen] = useState(false);
 
   useEffect(() => {
     if (location.pathname === "/clients") {
@@ -59,6 +62,9 @@ const Clients = () => {
               placeholder={t`Search text`}
               onChange={(e) => setSearch(e.target.value)}
             />
+            <Button style={{ marginBottom: 10 }} onClick={() => setNormalizeOpen(true)}>
+              Uniformiser les noms
+            </Button>
             <Link to="/clients" state={{ clientModal: true }}>
               <Button type="primary" style={{ marginBottom: 10 }}>
                 <Trans>New client</Trans>
@@ -69,6 +75,12 @@ const Clients = () => {
       </Row>
       <Row>
         <Col span={24}>
+          <NormalizeNamesModal
+            open={normalizeOpen}
+            clients={clients}
+            onClose={() => setNormalizeOpen(false)}
+            onDone={() => setClients()}
+          />
           <Table dataSource={search ? searchClients() : clients} pagination={false} rowKey="id">
             <Table.Column
               title={<Trans>Name</Trans>}
@@ -76,7 +88,7 @@ const Clients = () => {
               sorter={(a: any, b: any) => (a.name < b.name ? -1 : a.name === b.name ? 0 : 1)}
               render={(client) => (
                 <Link to={`/clients`} state={{ clientModal: true, clientId: client.id }}>
-                  {client.name}
+                  {fullClientName(client)}
                 </Link>
               )}
             />

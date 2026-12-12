@@ -297,4 +297,7 @@ export const putMac = async (id: string, data: Record<string, unknown>) => {
 /** Devis fait sur l'iPhone : indique qu'il est maintenant dans la base du Mac */
 export const markQuoteImported = (id: string, macId: string) =>
   setDoc(userDoc("quotes", id), { macId, importedAt: new Date().toISOString() }, { merge: true });
+/** Devis accepté sur l'iPhone : état « Accepté » reporté dans la base du Mac */
+export const markQuoteAcceptedOnMac = (id: string) =>
+  setDoc(userDoc("quotes", id), { macAccepted: true }, { merge: true });
 export const isCloudReady = () => state.status === "ready" && !!currentUid;
