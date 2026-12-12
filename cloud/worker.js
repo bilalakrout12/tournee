@@ -1,3 +1,4 @@
+import { connect } from 'cloudflare:sockets';
 // Tournée — connecteur pour Claude (serveur MCP sur Cloudflare Workers)
 // Permet de créer un devis en une phrase, Mac éteint : lit les réglages copiés par Tournée Mac
 // (users/<uid>/mac/*), crée le devis dans users/<uid>/quotes (repris ensuite par le Mac, même
@@ -196,7 +197,8 @@ async function quotePdf(q, org) {
 
 function quoteMessage(q, org) {
   const t = org.messages || {}, c = q.client || {};
-  const vars = { '{civilite}': c.civility || '', '{nom}': c.name || '', '{numero}': q.number, '{montant}': moneyFr((q.details || {}).pricePerPassage, q.currency), '{echeance}': q.validUntil ? shortFr(q.validUntil) : '', '{prestation}': (q.details || {}).title || '', '{entreprise}': org.name || '', '{mois}': '' };
+  const civ = String(c.civility || '').trim(), nm = String(c.name || '').trim().replace(/^(M\.\s+et\s+Mme|Mme|Mlle|M\.)\s+/, m => (civ ? '' : m));
+  const vars = { '{civilite}': civ, '{nom}': nm, '{numero}': q.number, '{montant}': moneyFr((q.details || {}).pricePerPassage, q.currency), '{echeance}': q.validUntil ? shortFr(q.validUntil) : '', '{prestation}': (q.details || {}).title || '', '{entreprise}': org.name || '', '{mois}': '' };
   const fill = s => Object.entries(vars).reduce((a, [k, v]) => a.split(k).join(v), String(s || '')).replace(/ {2,}/g, ' ').replace(/Bonjour ,/, 'Bonjour,');
   return { subject: fill(t.quoteSubject || 'Devis {numero} – {entreprise}'), body: fill(t.quoteBody || 'Bonjour {civilite} {nom},\n\nVoici votre devis n° {numero}.\n\nBonne journée,\n{entreprise}') };
 }
@@ -369,6 +371,11 @@ const TOOLS = [
     }
   },
   {
+    name: 'envoyer_devis_email',
+    description: 'Envoie par e-mail (Gmail de l’entreprise, adresse contact@, signature et logo) un devis de « devis_tournee » avec son PDF en pièce jointe, puis le marque envoyé. À n’utiliser qu’après l’accord explicite de l’utilisateur sur le destinataire et le message.',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, a: { type: 'array', items: { type: 'string' }, description: 'Destinataires (défaut : e-mail du client)' }, objet: { type: 'string', description: 'Défaut : modèle de Tournée Mac' }, message: { type: 'string', description: 'Défaut : modèle de Tournée Mac' } } }
+  },
+  {
     name: 'lister_devis',
     description: 'Derniers devis créés depuis l’iPhone ou ce connecteur : numéro, client, prix, envoyé ou non, repris ou non par Tournée Mac, lien du PDF.',
     inputSchema: { type: 'object', properties: { nombre: { type: 'integer', description: 'Défaut : 10' } } }
@@ -430,6 +437,17 @@ async function runTool(name, a, env, origin) {
     await fs.set(`quotes/${id}`, q);
     const msg = quoteMessage(q, org);
     return { id, numero: q.number, client: client.name, email_client: client.email || null, prix_par_passage: price, valable_jusqu_au: q.validUntil, lien_pdf: await pdfUrl(env, origin, id), objet_mail: msg.subject, message: msg.body, rappel: 'Devis créé mais pas envoyé. Montre-le à l’utilisateur avant tout envoi.' };
+  }
+  if (name === 'envoyer_devis_email') {
+    const [q, org] = await Promise.all([fs.get(`quotes/${a.id}`), loadOrg(fs)]);
+    if (!q) throw new Error('Devis introuvable.');
+    const msg = quoteMessage(q, org), to = a.a && a.a.length ? a.a : [(q.client || {}).email].filter(Boolean);
+    if (!to.length) throw new Error('Pas d’e-mail pour ce client : donne le destinataire.');
+    const blob = await quotePdf(q, org), bytes = new Uint8Array(await blob.arrayBuffer());
+    let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const r = await sendMail(env, { to, subject: a.objet || msg.subject, text: a.message || msg.body, attachments: [{ filename: `Devis ${q.number}.pdf`.replace(/[/\\:]/g, '-'), contentType: 'application/pdf', b64: btoa(bin) }] });
+    await fs.merge(`quotes/${a.id}`, { sentAt: new Date().toISOString() });
+    return { envoye: true, numero: q.number, a: r.to, depuis: r.from };
   }
   if (name === 'lister_devis') {
     const list = (await fs.list('quotes')).sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || ''))).slice(0, Math.min(50, (a && a.nombre) || 10));
@@ -624,8 +642,8 @@ async function safeEq(a, b) {
 
 // ---------- Temps de trajet réels (TomTom, trafic en direct et prévu) pour l'appli iPhone ----------
 // POST /route  Authorization: Bearer <jeton Firebase de l'utilisateur>  { legs: [{ a: [lat, lng], b: [lat, lng], at: ISO | null }] }
-const APP_ORIGINS = ['https://bilalakrout12.github.io'];
-const cors = req => { const o = req.headers.get('origin') || ''; return APP_ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) ? { 'Access-Control-Allow-Origin': o, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' } : {}; };
+const APP_ORIGINS = ['https://bilalakrout12.github.io', 'tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost'];
+const cors = (req, _who) => { const o = req.headers.get('origin') || ''; return APP_ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) ? { 'Access-Control-Allow-Origin': o, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' } : {}; };
 const idCache = new Map(), legCache = new Map();
 async function appUser(env, idToken) {
   if (!idToken) return null;
@@ -681,6 +699,92 @@ async function routeApi(req, env) {
     out.push(...part);
   }
   return json({ legs: out, source: 'tomtom' }, 200, { ...h, 'Cache-Control': 'no-store' });
+}
+
+
+// ---------- Envoi d'e-mails par Gmail (SMTP 465, TLS) ----------
+// Secrets : SMTP_PASS (mot de passe d'application Google). Variables : SMTP_USER, SMTP_FROM, SMTP_NAME.
+const b64 = s => btoa(unescape(encodeURIComponent(s)));
+const hdr = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`;
+const wrap76 = s => s.replace(/.{1,76}/g, m => m + '\r\n');
+const htmlOf = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/\n/g, '<br>');
+const addrOk = a => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(String(a || '').trim());
+function buildMime({ fromName, from, to, cc, subject, text, html, attachments, inline }) {
+  const id = () => 'b' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const mixed = id(), rel = id(), alt = id();
+  const head = [
+    `From: ${hdr(fromName)} <${from}>`, `To: ${to.join(', ')}`, ...(cc && cc.length ? [`Cc: ${cc.join(', ')}`] : []),
+    `Subject: ${hdr(subject)}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
+    `Message-ID: <${id()}@${from.split('@')[1]}>`, 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${mixed}"`
+  ].join('\r\n');
+  let body = `--${mixed}\r\nContent-Type: multipart/related; boundary="${rel}"\r\n\r\n--${rel}\r\nContent-Type: multipart/alternative; boundary="${alt}"\r\n\r\n`;
+  body += `--${alt}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(b64(text))}`;
+  body += `--${alt}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(b64(html))}--${alt}--\r\n`;
+  (inline || []).forEach(a => { body += `--${rel}\r\nContent-Type: ${a.contentType}\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${a.cid}>\r\nContent-Disposition: inline; filename="${a.filename}"\r\n\r\n${wrap76(a.b64)}`; });
+  body += `--${rel}--\r\n`;
+  (attachments || []).forEach(a => { body += `--${mixed}\r\nContent-Type: ${a.contentType || 'application/pdf'}; name="${hdr(a.filename)}"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${hdr(a.filename)}"\r\n\r\n${wrap76(String(a.b64).replace(/\s+/g, ''))}`; });
+  body += `--${mixed}--\r\n`;
+  return head + '\r\n\r\n' + body;
+}
+async function smtpSend(env, { rcpt, data }) {
+  const sock = connect({ hostname: env.SMTP_HOST || 'smtp.gmail.com', port: +(env.SMTP_PORT || 465) }, { secureTransport: 'on', allowHalfOpen: false });
+  const w = sock.writable.getWriter(), r = sock.readable.getReader(), dec = new TextDecoder();
+  let buf = '';
+  const read = async () => {
+    for (;;) {
+      const lines = buf.split('\r\n');
+      for (let i = 0; i < lines.length - 1; i++) if (/^\d{3} /.test(lines[i])) { const resp = lines.slice(0, i + 1).join('\n'); buf = lines.slice(i + 1).join('\r\n'); return { code: +lines[i].slice(0, 3), text: resp }; }
+      const { value, done } = await r.read(); if (done) throw new Error('Connexion SMTP fermée');
+      buf += dec.decode(value, { stream: true });
+    }
+  };
+  const cmd = async (line, ok) => { if (line != null) await w.write(new TextEncoder().encode(line + '\r\n')); const res = await read(); if (!ok.includes(res.code)) throw new Error(`SMTP ${res.code} : ${res.text.slice(0, 200)}`); return res; };
+  try {
+    await cmd(null, [220]);
+    await cmd('EHLO tournee.app', [250]);
+    await cmd('AUTH PLAIN ' + btoa(`\0${env.SMTP_USER}\0${env.SMTP_PASS.replace(/\s+/g, '')}`), [235]);
+    await cmd(`MAIL FROM:<${env.SMTP_USER}>`, [250]);
+    for (const a of rcpt) await cmd(`RCPT TO:<${a}>`, [250, 251]);
+    await cmd('DATA', [354]);
+    const stuffed = data.replace(/\r\n\./g, '\r\n..');
+    await w.write(new TextEncoder().encode(stuffed + '\r\n.\r\n'));
+    await cmd(null, [250]);
+    await cmd('QUIT', [221]).catch(() => { });
+  } finally { try { await sock.close(); } catch { } }
+}
+/** Envoie un e-mail signé (signature et logo de Tournée Mac) ; journal dans users/<uid>/mail_log */
+async function sendMail(env, { to, cc, subject, text, attachments, from }) {
+  if (!env.SMTP_PASS) throw new Error('Envoi d’e-mails non activé (mot de passe Gmail absent sur le serveur).');
+  to = (to || []).map(x => String(x).trim()).filter(Boolean); cc = (cc || []).map(x => String(x).trim()).filter(Boolean);
+  if (!to.length || ![...to, ...cc].every(addrOk)) throw new Error('Adresse e-mail invalide.');
+  if (!subject || !text) throw new Error('Objet et message obligatoires.');
+  const fs = fsApi(env); const org = (await fs.get('mac/org')) || {};
+  const sig = String(((org.messages || {}).signature) || '').trim() || [org.name, [org.phone, org.website].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+  const logo = org.logoJpeg && org.logoJpeg.b64 ? { cid: 'logo@tournee', filename: 'logo.jpg', contentType: 'image/jpeg', b64: org.logoJpeg.b64 } : null;
+  const fullText = sig ? `${text}\n\n--\n${sig}` : text;
+  const html = `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#17191C">${htmlOf(text)}${sig || logo ? `<br><br><div style="color:#4a4f57;font-size:14px">${sig ? htmlOf(sig) : ''}${logo ? `<br><img src="cid:${logo.cid}" alt="${htmlOf(org.name || '')}" style="max-width:160px;max-height:90px;margin-top:8px">` : ''}</div>` : ''}</div>`;
+  const fromAddr = from || env.SMTP_FROM || env.SMTP_USER, fromName = env.SMTP_NAME || org.name || fromAddr;
+  const data = buildMime({ fromName, from: fromAddr, to, cc, subject, text: fullText, html, attachments, inline: logo ? [logo] : [] });
+  if (data.length > 18e6) throw new Error('Pièces jointes trop lourdes (max ~13 Mo).');
+  const logId = newId();
+  try {
+    await smtpSend(env, { rcpt: [...to, ...cc], data });
+    await fs.set(`mail_log/${logId}`, { to, cc, subject, at: new Date().toISOString(), ok: true, files: (attachments || []).map(a => a.filename) }).catch(() => { });
+    return { ok: true, to, cc, from: fromAddr };
+  } catch (e) {
+    await fs.set(`mail_log/${logId}`, { to, cc, subject, at: new Date().toISOString(), ok: false, error: String(e.message || e) }).catch(() => { });
+    throw e;
+  }
+}
+async function sendApi(req, env) {
+  const h = cors(req, 'mac');
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+  if (req.method !== 'POST') return new Response('POST attendu', { status: 405, headers: h });
+  const uid = await appUser(env, (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+  if (!uid || uid !== env.USER_UID) return json({ error: 'unauthorized', message: 'Envoi réservé au compte de l’entreprise.' }, 401, h);
+  let b = {}; try { b = await req.json(); } catch { }
+  try { return json(await sendMail(env, b), 200, h); }
+  catch (e) { return json({ error: 'send_failed', message: String(e.message || e) }, 502, h); }
 }
 
 // ---------- Connexion OAuth (Claude) ----------
@@ -775,7 +879,7 @@ export default {
     const env = { ...env0, MCP_TOKEN: String(env0.MCP_TOKEN || '').trim() };
     const url = new URL(req.url), origin = url.origin;
     if (!env.MCP_TOKEN || env.MCP_TOKEN.length < 24 || !env.FIREBASE_SA || !env.USER_UID) return new Response('Connecteur Tournée : configuration incomplète (MCP_TOKEN, FIREBASE_SA, USER_UID).', { status: 500 });
-    if (req.method === 'OPTIONS' && url.pathname !== '/route') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
+    if (req.method === 'OPTIONS' && url.pathname !== '/route' && url.pathname !== '/send') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'pdf' && parts[1] && req.method === 'GET') {
       const id = decodeURIComponent(parts[1]);
@@ -790,6 +894,7 @@ export default {
       } catch (e) { return new Response('Erreur : ' + (e && e.message || e), { status: 500 }); }
     }
     if (url.pathname === '/route') return routeApi(req, env);
+    if (url.pathname === '/send') return sendApi(req, env);
     const o = await oauth(req, env, url);
     if (o) return o;
     if (url.pathname === '/mcp') {

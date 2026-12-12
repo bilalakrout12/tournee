@@ -134,6 +134,40 @@ export const frError = (e: any): string => {
 
 export const cloudSignIn = (email: string, password: string) => signInWithEmailAndPassword(auth, email.trim(), password);
 export const cloudSignOut = () => signOut(auth);
+/** Jeton du compte Tournée, pour les appels au serveur (envoi d'e-mails) */
+export const cloudIdToken = async (): Promise<string | null> =>
+  auth.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.getIdToken() : null;
+
+const SERVER = "https://tournee-connecteur.bilalakrout12.workers.dev";
+const toB64 = async (blob: Blob) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+/** Envoi direct par le Gmail de l'entreprise (expéditeur contact@, signature + logo ajoutés par le serveur) */
+export const sendDirectEmail = async (opts: { to: string[]; subject: string; text: string; pdf: Blob; fileName: string }) => {
+  const token = await cloudIdToken();
+  if (!token) throw new Error("Connecte-toi d'abord au compte Tournée (Réglages › Tournée).");
+  let res: Response;
+  try {
+    res = await fetch(`${SERVER}/send`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        to: opts.to,
+        subject: opts.subject,
+        text: opts.text,
+        attachments: [{ filename: opts.fileName, contentType: "application/pdf", b64: await toB64(opts.pdf) }],
+      }),
+    });
+  } catch {
+    throw new Error("Pas de connexion internet : l'e-mail n'est pas parti.");
+  }
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.message || `Envoi refusé (${res.status})`);
+  return out as { ok: true; to: string[]; from: string };
+};
 
 // ---------- Facturation du mois : même calcul que l'export « Ardoise » du téléphone ----------
 

@@ -1106,7 +1106,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.17.1';
+const APP_VERSION = '1.18.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -3643,7 +3643,8 @@ async function quotePdf(q, org) {
 
 function quoteMessage(q, org) {
   const t = org.messages || {}, c = q.client || {};
-  const vars = { '{civilite}': c.civility || '', '{nom}': c.name || '', '{numero}': q.number, '{montant}': moneyFr((q.details || {}).pricePerPassage, q.currency), '{echeance}': q.validUntil ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(q.validUntil + 'T12:00:00')) : '', '{prestation}': (q.details || {}).title || '', '{entreprise}': org.name || '', '{mois}': '' };
+  const civ = String(c.civility || '').trim(), nm = String(c.name || '').trim().replace(/^(M\.\s+et\s+Mme|Mme|Mlle|M\.)\s+/, m => (civ ? '' : m));
+  const vars = { '{civilite}': civ, '{nom}': nm, '{numero}': q.number, '{montant}': moneyFr((q.details || {}).pricePerPassage, q.currency), '{echeance}': q.validUntil ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(q.validUntil + 'T12:00:00')) : '', '{prestation}': (q.details || {}).title || '', '{entreprise}': org.name || '', '{mois}': '' };
   const fill = s => Object.entries(vars).reduce((a, [k, v]) => a.split(k).join(v), String(s || '')).replace(/ {2,}/g, ' ').replace(/Bonjour ,/, 'Bonjour,');
   return { subject: fill(t.quoteSubject || 'Devis {numero} – {entreprise}'), body: fill(t.quoteBody || 'Bonjour {civilite} {nom},\n\nVoici votre devis n° {numero}.\n\nBonne journée,\n{entreprise}') };
 }
@@ -3733,19 +3734,20 @@ const quoteFiles = new Map();
 async function openQuoteReady(id) {
   const q = S.quotes[id] || (await db.collection('quotes').doc(id).get().then(d => d.exists ? { id, ...d.data() } : null).catch(() => null));
   const org = macOrg(); if (!q || !org) return;
-  const el = openSheet({ title: `Devis ${q.number}`, html: `<div class="result"><span>${esc((q.client || {}).name || '')}</span><b>${eur((q.details || {}).pricePerPassage)}</b><small>par passage · ${esc((q.details || {}).title || '')}</small></div><p class="hint" id="q-state">Préparation du PDF…</p>`, foot: `<div class="form" style="width:100%;gap:8px"><button class="btn block ${q.poolId ? '' : 'primary'}" data-v="accept">${q.poolId ? 'Ouvrir la fiche du client' : 'Devis accepté · créer le client'}</button><div class="row-actions"><button class="btn ghost" data-v="archive">${q.archived ? 'Désarchiver' : 'Archiver'}</button><button class="btn" data-v="view" disabled>Voir le PDF</button><button class="btn ${q.poolId ? 'primary' : ''}" data-v="share" disabled style="flex:1">Envoyer au client</button></div></div>` });
+  const el = openSheet({ title: `Devis ${q.number}`, html: `<div class="result"><span>${esc((q.client || {}).name || '')}</span><b>${eur((q.details || {}).pricePerPassage)}</b><small>par passage · ${esc((q.details || {}).title || '')}</small></div><p class="hint" id="q-state">Préparation du PDF…</p>`, foot: `<div class="form" style="width:100%;gap:8px"><button class="btn block ${q.poolId ? '' : 'primary'}" data-v="accept">${q.poolId ? 'Ouvrir la fiche du client' : 'Devis accepté · créer le client'}</button><div class="row-actions"><button class="btn ghost" data-v="archive">${q.archived ? 'Désarchiver' : 'Archiver'}</button><button class="btn" data-v="view" disabled>Voir le PDF</button></div><div class="row-actions"><button class="btn ${q.poolId ? '' : 'primary'}" data-v="mail" disabled style="flex:1">E-mail direct</button><button class="btn" data-v="share" disabled style="flex:1">SMS, WhatsApp…</button></div></div>` });
   el.querySelector('[data-v="accept"]').addEventListener('click', () => quoteToPool(id));
   el.querySelector('[data-v="archive"]').addEventListener('click', async () => { closeSheet(); await run([upd('quotes', id, { archived: !q.archived })], q.archived ? 'Devis remis dans « En cours »' : 'Devis archivé'); });
   let file = quoteFiles.get(id);
   try { if (!file) { const blob = await quotePdf(q, org); file = new File([blob], `Devis ${q.number}.pdf`.replace(/[/\\:]/g, '-'), { type: 'application/pdf' }); quoteFiles.set(id, file); } }
   catch (err) { $('#q-state', el).textContent = 'Le PDF n’a pas pu être créé : ' + (err && err.message || err); return; }
   if (!sheetEl || sheetEl !== el) return;
-  el.querySelectorAll('[data-v="view"],[data-v="share"]').forEach(b => { b.disabled = false; });
+  el.querySelectorAll('[data-v="view"],[data-v="share"],[data-v="mail"]').forEach(b => { b.disabled = false; });
   const msg = quoteMessage(q, org);
   $('#q-state', el).textContent = q.macId ? 'Ce devis est aussi dans Tournée Mac.' : 'Il sera ajouté à Tournée Mac à sa prochaine ouverture, avec le même numéro.';
   el.addEventListener('click', async e => {
     const b = e.target.closest('[data-v]'); if (!b) return;
     if (b.dataset.v === 'view') { const u = URL.createObjectURL(file); const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); return; }
+    if (b.dataset.v === 'mail') { openQuoteMail(id, q, file, msg); return; }
     if (b.dataset.v === 'share') {
       const data = { files: [file], title: msg.subject, text: msg.body };
       try {
@@ -3754,6 +3756,42 @@ async function openQuoteReady(id) {
         if (!q.sentAt) await run([upd('quotes', id, { sentAt: new Date().toISOString() })], 'Devis envoyé');
       } catch (err) { if (!err || err.name !== 'AbortError') toast('Envoi impossible : ' + (err && err.message || err), true); }
     }
+  });
+}
+
+// Envoi direct par le Gmail de l’entreprise (serveur Tournée) : expéditeur contact@, signature et logo ajoutés
+const MAIL_SERVER = 'https://tournee-connecteur.bilalakrout12.workers.dev/send';
+const mailOk = a => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(String(a || '').trim());
+async function sendDirectMail({ to, subject, text, file }) {
+  const tok = await Cloud.idToken();
+  if (!tok) throw new Error('Connecte-toi au compte Tournée (Réglages) pour envoyer des e-mails.');
+  const bytes = new Uint8Array(await file.arrayBuffer()); let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  let r;
+  try { r = await fetch(MAIL_SERVER, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ to, subject, text, attachments: [{ filename: file.name, contentType: 'application/pdf', b64: btoa(bin) }] }) }); }
+  catch { throw new Error('Pas de réseau : l’e-mail n’est pas parti.'); }
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.message || 'Envoi refusé (' + r.status + ')');
+  return out;
+}
+function openQuoteMail(id, q, file, msg) {
+  const el = openSheet({ title: `Envoyer le devis ${q.number}`, html: `<div class="form">
+    <label class="f"><span>Destinataire</span><input id="qm-to" type="email" inputmode="email" autocomplete="off" value="${esc((q.client || {}).email || '')}" placeholder="adresse@exemple.fr"></label>
+    <label class="f"><span>Objet</span><input id="qm-subj" value="${esc(msg.subject)}"></label>
+    <label class="f"><span>Message</span><textarea id="qm-body" rows="8">${esc(msg.body)}</textarea></label>
+    <p class="hint">Part de contact@aquaprestigesttropez.com avec le PDF « ${esc(file.name)} », ta signature et ton logo. Plusieurs destinataires : sépare-les par une virgule.</p></div>`,
+    foot: `<button class="btn primary block" data-v="go">Envoyer l’e-mail</button>` });
+  el.querySelector('[data-v="go"]').addEventListener('click', async e => {
+    const b = e.currentTarget; b.blur();
+    const to = $('#qm-to', el).value.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean), subject = $('#qm-subj', el).value.trim(), text = $('#qm-body', el).value.trim();
+    if (!to.length || !to.every(mailOk)) { toast('Adresse e-mail invalide', true); return; }
+    if (!subject || !text) { toast('Objet et message obligatoires', true); return; }
+    b.disabled = true; b.textContent = 'Envoi…';
+    try {
+      const r = await sendDirectMail({ to, subject, text, file });
+      closeSheet();
+      await run([upd('quotes', id, { sentAt: new Date().toISOString(), sentTo: r.to })], 'E-mail envoyé à ' + r.to.join(', '));
+    } catch (err) { b.disabled = false; b.textContent = 'Envoyer l’e-mail'; toast(err.message || String(err), true); }
   });
 }
 

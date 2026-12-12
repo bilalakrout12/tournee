@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Form, Input, Modal, Radio, Select, message } from "antd";
-import { MailOutlined, MessageOutlined, WhatsAppOutlined } from "@ant-design/icons";
+import { MailOutlined, MessageOutlined, SendOutlined, WhatsAppOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 
+import { sendDirectEmail } from "src/utils/cloud";
 import { getFormattedNumber } from "src/utils/currencies";
 import { formatDate } from "src/utils/date";
 import { clientEmails, parseTemplates, renderTemplate } from "src/utils/messages";
 import { formatMonths, monthName, parseServiceDates, PASSAGES_SEPARATOR } from "src/utils/passages";
 import { parseQuoteDetails } from "src/utils/quote";
 
-type Channel = "mail" | "whatsapp" | "sms";
+type Channel = "direct" | "mail" | "whatsapp" | "sms";
 
 type Props = {
   open: boolean;
@@ -69,6 +70,7 @@ const SendModal = ({
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
   const [lastFile, setLastFile] = useState<string | null>(null);
+  const [sentDirect, setSentDirect] = useState(false);
 
   // Pré-remplit tout à chaque ouverture
   useEffect(() => {
@@ -79,19 +81,30 @@ const SendModal = ({
     setBody(renderTemplate(isQuote ? templates.quoteBody : templates.invoiceBody, values));
     setRecipients(emails);
     setPhoneNumber(phone);
-    setChannel(emails.length > 0 ? "mail" : phone ? "sms" : "mail");
+    setChannel(emails.length > 0 ? "direct" : phone ? "sms" : "direct");
     setLastFile(null);
+    setSentDirect(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- seulement à l'ouverture
 
   const fileName = `${isQuote ? "Devis" : "Facture"} ${invoice?.number || ""}.pdf`;
+  const isEmail = channel === "mail" || channel === "direct";
   const missingRecipient =
-    channel === "mail" ? recipients.length === 0 : phoneNumber.replace(/\D/g, "").length < 8;
+    isEmail ? recipients.length === 0 : phoneNumber.replace(/\D/g, "").length < 8;
 
   const handleSend = async () => {
     setSending(true);
     try {
       const blob = await createPdfBlob();
       if (!blob) throw new Error("Impossible de générer le PDF (client manquant ?)");
+      if (channel === "direct") {
+        const bad = recipients.filter((r) => !/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(r.trim()));
+        if (bad.length) throw new Error(`Adresse invalide : ${bad.join(", ")}`);
+        const res = await sendDirectEmail({ to: recipients, subject, text: body, pdf: blob, fileName });
+        message.success(`E-mail envoyé à ${res.to.join(", ")} depuis ${res.from}.`);
+        setSentDirect(true);
+        onSent(channel);
+        return;
+      }
       const contents = Array.from(new Uint8Array(await blob.arrayBuffer()));
       const attachment = await invoke<string>("prepare_outgoing_file", { fileName, contents });
 
@@ -136,7 +149,7 @@ const SendModal = ({
     } catch (error) {
       console.error("Send failed:", error);
       Modal.error({
-        title: "L'application n'a pas pu s'ouvrir",
+        title: channel === "direct" ? "L'e-mail n'est pas parti" : "L'application n'a pas pu s'ouvrir",
         content: String(error),
       });
     } finally {
@@ -166,16 +179,20 @@ const SendModal = ({
           </Button>
         ) : null,
         <Button key="cancel" onClick={onClose}>
-          {lastFile ? "Fermer" : "Annuler"}
+          {lastFile || sentDirect ? "Fermer" : "Annuler"}
         </Button>,
         <Button
           key="send"
           type="primary"
           loading={sending}
-          disabled={(channel !== "mail" && missingRecipient) || !body.trim()}
+          disabled={(channel !== "mail" && missingRecipient) || !body.trim() || (channel === "direct" && (sentDirect || !subject.trim()))}
           onClick={handleSend}
         >
-          {channel === "mail"
+          {channel === "direct"
+            ? sentDirect
+              ? "Envoyé ✓"
+              : "Envoyer l'e-mail"
+            : channel === "mail"
             ? "Ouvrir dans Mail"
             : channel === "sms"
               ? "Ouvrir dans Messages"
@@ -191,6 +208,9 @@ const SendModal = ({
             optionType="button"
             buttonStyle="solid"
           >
+            <Radio.Button value="direct">
+              <SendOutlined /> E-mail direct
+            </Radio.Button>
             <Radio.Button value="mail">
               <MailOutlined /> Mail
             </Radio.Button>
@@ -203,7 +223,7 @@ const SendModal = ({
           </Radio.Group>
         </Form.Item>
 
-        {channel === "mail" ? (
+        {isEmail ? (
           <>
             <Form.Item
               label="Destinataire"
@@ -247,7 +267,9 @@ const SendModal = ({
           type="info"
           showIcon
           message={
-            channel === "mail"
+            channel === "direct"
+              ? "Part tout de suite de contact@aquaprestigesttropez.com (via ton Gmail), avec le PDF joint, ta signature et ton logo. Une copie est rangée dans « Messages envoyés » de Gmail."
+              : channel === "mail"
               ? "Mail s'ouvre avec un brouillon complet (destinataire, objet, texte et PDF joint). Tu relis, puis tu cliques sur Envoyer dans Mail."
               : channel === "sms"
                 ? "Messages s'ouvre sur la conversation avec le texte. Le PDF est copié : colle-le (⌘V) puis envoie. Vers un Android, le PDF part en MMS."

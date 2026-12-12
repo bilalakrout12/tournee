@@ -1,7 +1,7 @@
 name: Connecteur Tournée (Claude)
 # Déploie cloud/worker.js sur Cloudflare Workers. Secrets GitHub nécessaires :
 # CLOUDFLARE_API_TOKEN, FIREBASE_SA, MCP_TOKEN (l'identifiant de compte est dans cloud/wrangler.toml)
-# Facultatif : TOMTOM_KEY (temps de trajet avec le trafic réel)
+# Facultatif : TOMTOM_KEY (temps de trajet avec le trafic réel), SMTP_PASS (mot de passe d'application Gmail pour l'envoi d'e-mails)
 on:
   push:
     branches: [main]
@@ -53,3 +53,13 @@ jobs:
         run: |
           if [ -z "$TOMTOM_KEY" ]; then echo "::warning::TOMTOM_KEY absente : temps de trajet estimés sans trafic réel"; exit 0; fi
           printf '%s' "$TOMTOM_KEY" | npx --yes wrangler@3 secret put TOMTOM_KEY
+
+      - name: Mot de passe Gmail (envoi d'e-mails)
+        if: steps.check.outputs.ready == 'true'
+        working-directory: cloud
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+        run: |
+          if [ -z "$SMTP_PASS" ]; then echo "::warning::SMTP_PASS absent : envoi d'e-mails désactivé"; exit 0; fi
+          printf '%s' "$SMTP_PASS" | npx --yes wrangler@3 secret put SMTP_PASS
