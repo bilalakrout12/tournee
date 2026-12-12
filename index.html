@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Tournée Piscines</title>
 <meta name="theme-color" id="meta-theme" content="#FFFFFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -64,6 +64,7 @@
 [hidden]{display:none!important}
 img{max-width:100%}
 img[data-blob]{background:var(--fill)}
+html,body{overflow-x:hidden;overflow-x:clip;overscroll-behavior:none;touch-action:manipulation;max-width:100%}
 html{-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 html.locked, html.locked body{overflow:hidden}
 body{margin:0;padding-top:env(safe-area-inset-top,0px);background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:17px;line-height:1.35;letter-spacing:-.011em;-webkit-text-size-adjust:100%}
@@ -1078,7 +1079,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1231,7 +1232,39 @@ const Cloud = (() => {
       }, e => { st.error = errFr(e); changed(); }));
     });
   }
-  function release() { if (!st.user) return; st.phase = 'ready'; changed(); flush(); startLive(); }
+  // Photos : réduites (JPEG ~1280 px) et copiées dans users/<uid>/photos/<id>, une par document
+  const K_PQ = 'tournee-photo-q', K_PALL = 'tournee-photo-all';
+  let pq = new Set(ls.get(K_PQ, [])), pBusy = false;
+  const savePq = () => ls.set(K_PQ, [...pq]);
+  function queuePhoto(id) { if (!cfg() || !id) return; pq.add(id); savePq(); pumpPhotos(); }
+  async function shrink(blob, max) {
+    const bmp = await createImageBitmap(blob); const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
+    return await new Promise(r => c.toBlob(r, 'image/jpeg', max > 1000 ? 0.62 : 0.55));
+  }
+  const toB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(b); });
+  async function pumpPhotos() {
+    if (pBusy || st.phase !== 'ready' || !pq.size) return; pBusy = true;
+    try {
+      for (const id of [...pq]) {
+        if (st.phase !== 'ready') break;
+        const b = await LocalDB.getBlob(id);
+        if (b) {
+          let small = await shrink(b, 1280); if (small.size > 650000) small = await shrink(b, 900);
+          await ref(`photos/${id}`).set({ b64: await toB64(small), type: 'image/jpeg', at: new Date().toISOString() });
+        }
+        pq.delete(id); savePq();
+      }
+    } catch (e) { st.error = errFr(e); changed(); }
+    pBusy = false;
+  }
+  async function fetchPhoto(id) {
+    if (st.phase !== 'ready' || !id) return null;
+    try { const d = await ref(`photos/${id}`).get(); if (!d.exists) return null; const x = d.data(), bin = atob(x.b64), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: x.type || 'image/jpeg' }); } catch { return null; }
+  }
+  async function queueAllPhotos() { if (ls.get(K_PALL, false)) return; try { (await LocalDB.blobKeys()).forEach(k => pq.add(k)); savePq(); ls.set(K_PALL, true); } catch { } }
+  function release() { if (!st.user) return; st.phase = 'ready'; changed(); flush(); startLive(); queueAllPhotos().then(pumpPhotos); }
   async function checkMember() { try { await fs.doc(`users/${st.user.uid}/settings/main`).get({ source: 'server' }); return 'yes'; } catch (e) { return e && e.code === 'permission-denied' ? 'no' : 'unknown'; } }
   async function join(code) {
     try {
@@ -1286,7 +1319,7 @@ const Cloud = (() => {
     const c = (e && e.code) || '';
     return ({ 'auth/invalid-email': 'Adresse e-mail invalide.', 'auth/missing-password': 'Mot de passe manquant.', 'auth/weak-password': 'Mot de passe trop court (6 caractères minimum).', 'auth/email-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'auth/credential-already-in-use': 'Un compte existe déjà avec cet e-mail : connecte-toi avec ton e-mail.', 'permission-denied': 'Accès refusé par le serveur.', 'unavailable': 'Serveur injoignable : vérifie ta connexion.', 'auth/invalid-credential': 'E-mail ou mot de passe incorrect.', 'auth/invalid-login-credentials': 'E-mail ou mot de passe incorrect.', 'auth/wrong-password': 'Mot de passe incorrect.', 'auth/user-not-found': 'Aucun compte avec cet e-mail.', 'auth/network-request-failed': 'Pas de connexion internet.', 'auth/operation-not-allowed': 'Active « E-mail/Mot de passe » dans Firebase › Authentication.', 'auth/too-many-requests': 'Trop d’essais : réessaie dans quelques minutes.', 'auth/admin-restricted-operation': 'Les inscriptions sont fermées pour le moment.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Configuration Firebase invalide : recopie le bloc firebaseConfig.', 'permission-denied': 'Accès refusé : vérifie les règles Firestore.', 'unavailable': 'Firebase injoignable pour le moment.', 'failed-precondition': 'Base Firestore pas encore créée dans ton projet.' })[c] || (e && e.message) || 'Erreur inconnue';
   }
-  return { start, load, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, fetchAll, release, checkMember, join, signInAnon, linkEmail, setMemberEmail, invites, addInvite, delInvite, revoke, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
+  return { start, load, enable, configure, forget, signIn, signUp, reset, signOut, pushAll, pullAll, fetchAll, release, checkMember, join, signInAnon, linkEmail, setMemberEmail, queuePhoto, fetchPhoto, invites, addInvite, delInvite, revoke, clearDirty, builtin, onUser: f => { userHook = f; }, user: () => st.user, onWrite, markAll, label, errFr, state: () => ({ ...st, dirty: dirty.size, configured: !!cfg(), project: (cfg() || {}).projectId || '' }) };
 })();
 
 /* ---------- Accès : compte obligatoire, code d'invitation (projet Firebase intégré) ----------
@@ -1624,11 +1657,17 @@ async function hydrate(root) {
   for (const img of Array.from(root.querySelectorAll('img[data-blob]'))) {
     const id = img.dataset.blob; if (!id) continue;
     if (blobUrls.has(id)) { if (img.src !== blobUrls.get(id)) img.src = blobUrls.get(id); continue; }
-    try { const b = await LocalDB.getBlob(id); if (!b) continue; const u = URL.createObjectURL(b); blobUrls.set(id, u); document.querySelectorAll('img[data-blob]').forEach(i => { if (i.dataset.blob === id) i.src = u; }); } catch { }
+    try { const b = await getPhoto(id); if (!b) continue; const u = URL.createObjectURL(b); blobUrls.set(id, u); document.querySelectorAll('img[data-blob]').forEach(i => { if (i.dataset.blob === id) i.src = u; }); } catch { }
   }
 }
+// Pas de zoom par pincement ni double tap (iOS ignore parfois user-scalable=no)
+['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouchEnd < 320 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouchEnd = now; }, { passive: false });
+async function getPhoto(id) { const b = await LocalDB.getBlob(id); if (b) return b; const r = await Cloud.fetchPhoto(id); if (r) { try { await LocalDB.putBlob(r, id); } catch { } } return r; }
 const assetsLocal = {
-  async upload(blob) { const id = await LocalDB.putBlob(blob); const url = URL.createObjectURL(blob); blobUrls.set(id, url); return { id, url, sizeBytes: blob.size, contentType: blob.type }; },
+  async upload(blob) { const id = await LocalDB.putBlob(blob); const url = URL.createObjectURL(blob); blobUrls.set(id, url); Cloud.queuePhoto(id); return { id, url, sizeBytes: blob.size, contentType: blob.type }; },
   async delete(id) { await LocalDB.delBlob(id); const u = blobUrls.get(id); if (u) { URL.revokeObjectURL(u); blobUrls.delete(id); } return { deleted: true }; }
 };
 const downloadsLocal = {
@@ -1901,10 +1940,10 @@ function viewPlanning() {
     if (rem.length) h += `<section class="reminders"><h3>Rappels du jour</h3><ul>${rem.map(p => `<li><strong>${esc(p.name)} :</strong> ${esc(p.pendingNote.text)}</li>`).join('')}</ul></section>`;
   }
   if (!pools().length) {
-    h += `<div class="empty-state"><h2>Ton planning est vide</h2><p>Si tu as un fichier de sauvegarde, restaure-le pour retrouver tes fiches. Sinon, crée tes fiches piscines avec leur fréquence et leurs jours préférés : « Remplir la semaine » placera chaque client, et tu ajusteras en glissant les cartes.</p><div class="row-actions"><button class="btn primary" data-action="backup">Restaurer une sauvegarde</button><button class="btn" data-action="new-pool">Créer une fiche piscine</button><button class="btn ghost" data-action="add-stop" data-date="${UI.day}">Intervention sans fiche</button></div></div>`;
+    h += `<div class="empty-state"><h2>Ton planning est vide</h2><p>Crée tes fiches piscines avec leur fréquence et leurs jours préférés : « Remplir la semaine » placera chaque client, et tu ajusteras en glissant les cartes.</p><div class="row-actions"><button class="btn primary" data-action="new-pool">Créer une fiche piscine</button><button class="btn ghost" data-action="add-stop" data-date="${UI.day}">Intervention sans fiche</button></div></div>`;
     return h;
   }
-  { const d = daysSince(st.lastBackup), cl = Cloud.user(), own = Object.values(S.pools).some(p => !p.demo); if (own && (d == null || d > (cl ? 30 : 14))) h += `<div class="callout"><b>Dernière sauvegarde : ${backupAge()}</b><p>${cl ? 'Tes fiches et passages sont copiés dans le cloud, mais les photos ne sont que sur ce téléphone. Fais une sauvegarde complète une fois par mois.' : 'Tes données ne sont que sur ce téléphone. Fais une sauvegarde au moins toutes les deux semaines.'}</p><button class="btn sm" data-action="backup" style="justify-self:start">Sauvegarder maintenant</button></div>`; }
+  { const d = daysSince(st.lastBackup), cl = Cloud.user(), own = Object.values(S.pools).some(p => !p.demo); if (!Cloud.state().configured && own && (d == null || d > 14)) h += `<div class="callout"><b>Dernière sauvegarde : ${backupAge()}</b><p>${cl ? 'Tes fiches et passages sont copiés dans le cloud, mais les photos ne sont que sur ce téléphone. Fais une sauvegarde complète une fois par mois.' : 'Tes données ne sont que sur ce téléphone. Fais une sauvegarde au moins toutes les deux semaines.'}</p><button class="btn sm" data-action="backup" style="justify-self:start">Sauvegarder maintenant</button></div>`; }
   if (!st.startGps) h += `<div class="callout info">Renseigne ton point de départ (coordonnées GPS) dans Réglages pour obtenir les temps de trajet et l’heure d’arrivée à chaque piscine.</div>`;
   if (WIDE.matches) {
     const shown = days.filter(d => (st.workDays || []).map(Number).includes(L.dow(d)) || dayStops(d).length);
@@ -2247,7 +2286,8 @@ function prodOptions(sel, custom) {
   const list = products();
   return `<option value="">Choisir…</option>` + list.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('') + (custom ? `<option value="__custom" ${sel === '__custom' ? 'selected' : ''}>Autre produit (hors liste)…</option>` : '');
 }
-const prodVariant = (p, vid) => p && vid && Array.isArray(p.variants) ? p.variants.find(v => v.id === vid) || null : null;
+const prodVariant = (p, vid) => { const vs = p && Array.isArray(p.variants) ? p.variants : []; return (vid && vs.find(v => v.id === vid)) || vs[0] || null; };
+const prodPrice = p => { if (!p) return null; const vs = Array.isArray(p.variants) ? p.variants.filter(v => v.price != null && v.price !== '') : []; if (vs.length) { const lo = Math.min(...vs.map(v => +v.price)), hi = Math.max(...vs.map(v => +v.price)); return lo === hi ? eur(lo) : `${eur(lo)} à ${eur(hi)}`; } return p.price != null && p.price !== '' ? eur(p.price) : null; };
 function rowsHtml(list, kind) {
   if (!list.length) return `<p class="hint">${kind === 'prod' ? 'Aucun produit ajouté.' : 'Aucun besoin ajouté.'}</p>`;
   return list.map((r, i) => {
@@ -2260,7 +2300,7 @@ function rowsHtml(list, kind) {
     </div>`;
     const p = S.products[r.productId], pv = prodVariant(p, r.variant), pp = pv ? pv.price : p && p.price;
     const priceTxt = p ? (pp != null && pp !== '' ? `× ${eur(pp)}` : '<span style="color:var(--warn)">prix à renseigner</span>') : '';
-    const varSel = p && p.variants && p.variants.length ? `<label class="f"><span>Marque ou magasin</span><select data-f="variant"><option value="">Prix standard${p.price != null && p.price !== '' ? ' · ' + eur(p.price) : ''}</option>${p.variants.map(v => `<option value="${esc(v.id)}" ${v.id === r.variant ? 'selected' : ''}>${esc(v.name)} · ${eur(v.price)}</option>`).join('')}</select></label>` : '';
+    const varSel = p && p.variants && p.variants.length > 1 ? `<label class="f"><span>Marque ou magasin</span><select data-f="variant">${p.variants.map(v => `<option value="${esc(v.id)}" ${pv && v.id === pv.id ? 'selected' : ''}>${esc(v.name)} · ${eur(v.price)}</option>`).join('')}</select></label>` : '';
     if (kind === 'prod') return `<div class="prow" data-i="${i}" data-kind="prod">
       <select data-f="productId" aria-label="Produit">${prodOptions(r.productId, true)}</select>
       <label class="f"><span>Quantité utilisée${p && p.packUnit ? ` (${esc(p.packUnit)})` : ''} <small>facultatif</small></span><input data-f="used" inputmode="decimal" value="${esc(String(r.used ?? '').replace('.', ','))}"></label>
@@ -2567,7 +2607,7 @@ function openValidation(stopId) {
         if (L.num(r.cprice) == null) errs.push(`prix de ${(r.cname || '').trim() || 'produit hors liste'}`);
         return;
       }
-      const pr = S.products[r.productId], pv = prodVariant(pr, r.variant); if (+r.packs > 0 && !pv && (pr.price == null || pr.price === '')) errs.push(`prix du conditionnement de ${pr.name} (à renseigner dans Réglages)`);
+      const pr = S.products[r.productId], pv = prodVariant(pr, r.variant); if (+r.packs > 0 && !pv && (pr.price == null || pr.price === '')) errs.push(`marque et prix de ${pr.name} (à ajouter dans Réglages)`);
     });
     state.sugg.forEach(sg => { const sa = state.sadd[sg.kind]; if (sa && sa.added != null && String(sa.added).trim() !== '' && L.num(sa.added) == null) errs.push(`quantité mise de ${sg.prod.name}`); });
     const box = $('#verr', el);
@@ -2590,7 +2630,7 @@ function openValidation(stopId) {
       if (r.added > 0) {
         const ex = products.find(x => !x.custom && x.productId === sg.prod.id);
         if (ex && ex.used == null) { ex.used = r.added; ex.usedUnit = sg.unit; }
-        else if (!ex) products.push({ productId: sg.prod.id, name: sg.prod.name, used: r.added, usedUnit: sg.unit, packs: 0, pack: packName(sg.prod), price: +sg.prod.price || 0 });
+        else if (!ex) products.push({ productId: sg.prod.id, name: sg.prod.name, used: r.added, usedUnit: sg.unit, packs: 0, pack: packName(sg.prod), price: (prodVariant(sg.prod) ? +prodVariant(sg.prod).price : +sg.prod.price) || 0 });
       }
       if (sa.plan && r.rest > 0 && !state.needs.some(x => x.productId === sg.prod.id)) autoNeeds.push({ poolId: p.id, productId: sg.prod.id, name: sg.prod.name, qty: r.packs || 1, unit: packName(sg.prod), remaining: r.rest, remainingUnit: sg.unit, note: `Dose ${nf(sg.need, 2)} ${sg.unit}, ${nf(r.added || 0, 2)} ${sg.unit} mis le ${dateFr(date)}`, status: 'open', createdAt: Date.now(), fromVisit: vid });
     });
@@ -2688,7 +2728,7 @@ async function buildReport(v) {
   const x = cv.getContext('2d'); x.textBaseline = 'alphabetic';
   x.fillStyle = RC.chaux; x.fillRect(0, 0, W, H);
   let img = null;
-  if (v.photoId) { try { const b = await LocalDB.getBlob(v.photoId); if (b) img = await rImg(b); } catch { } }
+  if (v.photoId) { try { const b = await getPhoto(v.photoId); if (b) img = await rImg(b); } catch { } }
   const L0 = 56, R0 = W - 56, CW = R0 - L0, FY = H - 44;
   const items = [D.done.length ? ['Réalisé', D.done.join(', ')] : null, D.added.length ? ['Ajouté aujourd’hui', D.added.join(', ')] : null, D.nextTxt ? ['Prochain passage', D.nextTxt] : null].filter(Boolean)
     .map(([label, text]) => { x.font = `500 25px ${F_JOST}`; const head = label + ' · ', lw = x.measureText(head).width; x.font = `400 25px ${F_JOST}`; return { head, lw, lines: rLines(x, text, CW - lw, 2) }; });
@@ -3197,8 +3237,8 @@ function openBuy(needId) {
     html: `<form class="form" id="bform" novalidate>
       <p><b>${esc(n.name)}</b> pour <b>${esc(p ? p.name : 'client inconnu')}</b></p>
       <div class="f"><span>Quantité achetée <small>(${esc(pr ? packName(pr) : (n.unit || 'conditionnement'))})</small></span>${stepper({ attr: 'name="qty"', value: Math.max(1, Math.round(+n.qty || 1)), min: 1, max: 20, slider: true, label: 'Nombre de conditionnements achetés' })}</div>
-      ${pr && pr.variants && pr.variants.length ? `<label class="f"><span>Marque ou magasin</span><select name="variant"><option value="">Prix standard${pr.price != null && pr.price !== '' ? ' · ' + eur(pr.price) : ''}</option>${pr.variants.map(v => `<option value="${esc(v.id)}">${esc(v.name)} · ${eur(v.price)}</option>`).join('')}</select><small>Le prix se met à jour ; la marque n’apparaît pas sur la facture.</small></label>` : ''}
-      <div class="grid2"><label class="f" data-req="price"><span>Prix de vente par ${esc(pr ? packName(pr) : 'conditionnement')} (€)</span><input name="price" inputmode="decimal" value="${esc(pr && pr.price != null ? String(pr.price).replace('.', ',') : '')}"></label>
+      ${pr && pr.variants && pr.variants.length ? `<label class="f"><span>Marque ou magasin</span><select name="variant">${pr.variants.map(v => `<option value="${esc(v.id)}">${esc(v.name)} · ${eur(v.price)}</option>`).join('')}</select><small>Le prix suit la marque ; elle n’apparaît pas sur la facture.</small></label>` : ''}
+      <div class="grid2"><label class="f" data-req="price"><span>Prix de vente par ${esc(pr ? packName(pr) : 'conditionnement')} (€)</span><input name="price" inputmode="decimal" value="${esc((() => { const v = prodVariant(pr); const z = v ? v.price : pr && pr.price; return z != null && z !== '' ? String(z).replace('.', ',') : ''; })())}"></label>
       <label class="f"><span>Date d’achat</span><input type="date" name="date" value="${today()}"></label></div>
       <div class="result" id="b-total"></div>
       <p class="hint">La ligne est ajoutée à la facturation de ${esc(p ? p.name : 'ce client')} pour le mois de l’achat.</p>
@@ -3218,7 +3258,6 @@ function openBuy(needId) {
       put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: n.name, qty, unit: pr ? packName(pr) : (n.unit || ''), unitPrice: price, ...(f.elements.variant && prodVariant(pr, f.elements.variant.value) ? { variant: prodVariant(pr, f.elements.variant.value).name } : {}) }),
       upd('needs', needId, { status: 'bought', boughtAt: date, lineId: lid, qty })
     ];
-    if (pr && (pr.price == null || pr.price === '') && !(f.elements.variant && f.elements.variant.value)) ops.push(upd('products', pr.id, { price }));
     await run(ops, 'Achat facturé · à apporter au prochain passage');
   });
 }
@@ -3375,13 +3414,10 @@ function viewSettings() {
   <section class="card"><div class="card-head"><h2>Compte-rendu client</h2><button class="btn sm ghost" data-action="edit-settings" data-sec="report">Modifier</button></div><dl class="facts">
       ${fact('Logo', esc([st.report.l1, st.report.l2].filter(Boolean).join(' ')) + (st.report.l3 ? ` · ${esc(st.report.l3)}` : ''))}${fact('Slogan', esc(st.report.slogan))}${fact('Site', esc(st.report.site))}${fact('Message', esc(st.report.message || DEFAULTS.report.message))}${fact('Après chaque passage', st.report.auto !== false ? 'Proposé automatiquement' : 'Depuis le détail du passage')}
     </dl><p class="hint">Image envoyée au client : photo du passage, relevés, produits ajoutés et prochain passage. L’heure indiquée est celle de la validation moins 1 h.</p></section>
-  ${cloudCard()}
-  <section class="card"><div class="card-head"><h2>Sauvegarde</h2><button class="btn sm primary" data-action="backup">Sauvegarder ou restaurer</button></div><dl class="facts">
-      <div><dt>Dernière sauvegarde</dt><dd>${backupAge()}</dd></div><div><dt>Espace utilisé</dt><dd>${S.usage != null ? fmtBytes(S.usage) : '–'}</dd></div><div><dt>Stockage protégé</dt><dd>${S.persisted ? 'Oui' : 'Non demandé ou refusé'}</dd></div><div><dt>Version</dt><dd>${APP_VERSION}</dd></div>
-    </dl><p class="hint">Les données sont enregistrées dans ce téléphone. Avec la sauvegarde cloud, elles sont aussi copiées dans ton espace Firebase (sans les photos). Le fichier de sauvegarde reste le seul moyen de garder les photos.</p></section>
+  ${Cloud.user() && Cloud.user().email ? `<section class="card"><div class="card-head"><h2>Compte</h2><button class="btn sm ghost" data-action="cloud" data-op="signout">Se déconnecter</button></div><p class="muted">${esc(Cloud.user().email)} · tout est enregistré automatiquement, photos comprises.</p><p class="hint">Version ${APP_VERSION}</p></section>` : ''}
   <section class="card"><div class="card-head"><h2>Catalogue produits</h2><button class="btn sm primary" data-action="product" data-id="">+ Nouveau produit</button></div>
-    <p class="hint">La dose sert à la calculatrice et aux corrections suggérées. Le conditionnement et son prix servent aux besoins et à la facturation.</p>
-    ${pr.length ? `<div class="prodlist">${pr.map(x => `<button class="prodrow" data-action="product" data-id="${x.id}"><span><b>${esc(x.name)}</b><br><span class="muted sm">${dose(x)}</span></span><span>${x.pack ? esc(x.pack) : '<span class="badge warn">Conditionnement à définir</span>'} · ${x.price != null && x.price !== '' ? eur(x.price) : '<span class="badge warn">Prix à renseigner</span>'}</span></button>`).join('')}</div>` : '<p class="muted">Aucun produit. Ajoute au moins pH moins, pH plus, TAC + et chlore choc pour les corrections automatiques.</p>'}
+    <p class="hint">La dose sert à la calculatrice et aux corrections suggérées. Le prix se règle par marque ou magasin, dans chaque produit.</p>
+    ${pr.length ? `<div class="prodlist">${pr.map(x => `<button class="prodrow" data-action="product" data-id="${x.id}"><span><b>${esc(x.name)}</b><br><span class="muted sm">${dose(x)}</span></span><span>${x.pack ? esc(x.pack) : '<span class="badge warn">Conditionnement à définir</span>'} · ${prodPrice(x) || '<span class="badge warn">Marque à ajouter</span>'}</span></button>`).join('')}</div>` : '<p class="muted">Aucun produit. Ajoute au moins pH moins, pH plus, TAC + et chlore choc pour les corrections automatiques.</p>'}
   </section>`;
 }
 async function saveSettings(patch) { const next = merge(settings(), patch); return run(db.doc('settings/main').set(strip(next)), 'Réglages enregistrés'); }
@@ -3561,7 +3597,7 @@ function openProduct(id) {
     html: `<form class="form" id="prform" novalidate>
       <label class="f" data-req="name"><span>Nom</span><input name="name" value="${esc(p.name)}" placeholder="Ex. : pH moins micro-billes"></label>
       <fieldset><legend>Conditionnement et prix</legend>
-        <div class="grid2"><label class="f" data-req="pack"><span>Conditionnement</span><input name="pack" value="${esc(p.pack || '')}" placeholder="Seau 5 kg, bidon 20 L, sac 25 kg…"></label><label class="f" data-req="price"><span>Prix de vente du conditionnement (€)</span><input name="price" inputmode="decimal" value="${val(p.price)}"></label></div>
+        <div class="grid2"><label class="f" data-req="pack"><span>Conditionnement</span><input name="pack" value="${esc(p.pack || '')}" placeholder="Seau 5 kg, bidon 20 L, sac 25 kg…"></label></div>
         <div class="grid2"><label class="f"><span>Contenance</span><input name="packSize" inputmode="decimal" value="${val(p.packSize)}" placeholder="5"></label><label class="f"><span>Unité de contenance</span><select name="packUnit">${PACK_UNITS.map(u => `<option ${u === (p.packUnit || 'kg') ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
         <p class="hint">La contenance permet de convertir une dose calculée en nombre de conditionnements à acheter.</p>
       </fieldset>
@@ -3571,8 +3607,8 @@ function openProduct(id) {
         <div class="grid3" id="pr-dose"><label class="f"><span>Dose</span><input name="dose" inputmode="decimal" value="${val(p.dose)}"></label><label class="f"><span>Unité de dose</span><select name="doseUnit">${['g', 'ml', 'kg'].map(u => `<option ${u === (p.doseUnit || 'g') ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label class="f" id="pr-step"><span>Palier</span><input name="step" inputmode="decimal" value="${val(p.step)}"><small id="pr-step-h"></small></label></div>
         <p class="hint" id="pr-explain"></p>
       </fieldset>
-      <fieldset><legend>Marques et magasins</legend>
-        <p class="hint">Une ligne par marque ou magasin, avec son prix de vente. Tu choisis la marque à l’achat ou au passage : le prix suit, et seul le nom du produit apparaît sur la facture.</p>
+      <fieldset><legend>Marques et prix</legend>
+        <p class="hint">Le prix dépend de la marque ou du magasin : une ligne par marque, avec son prix de vente. Tu la choisis à l’achat ou au passage ; seul le nom du produit apparaît sur la facture.</p>
         <div id="pr-vars"></div>
         <button type="button" class="btn ghost sm" data-v="var-add" style="justify-self:start">+ Ajouter une marque</button>
       </fieldset>
@@ -3582,7 +3618,7 @@ function openProduct(id) {
   });
   const f = $('#prform', el);
   const vars = (p.variants || []).map(v => ({ ...v }));
-  const varsHtml = () => vars.length ? vars.map((v, i) => `<div class="prow" data-vi="${i}"><label class="f"><span>Marque ou magasin</span><input data-vf="name" value="${esc(v.name || '')}" placeholder="Ex. : Bayrol, Leroy Merlin"></label><label class="f"><span>Prix de vente (€)</span><input data-vf="price" inputmode="decimal" value="${esc(String(v.price ?? '').replace('.', ','))}"></label><button type="button" class="icon-btn" data-v="var-del" aria-label="Retirer cette marque">${ICON.x}</button></div>`).join('') : '<p class="hint">Aucune marque : le prix du conditionnement s’applique.</p>';
+  const varsHtml = () => vars.length ? vars.map((v, i) => `<div class="prow" data-vi="${i}"><label class="f"><span>Marque ou magasin</span><input data-vf="name" value="${esc(v.name || '')}" placeholder="Ex. : Bayrol, Leroy Merlin"></label><label class="f"><span>Prix de vente (€)</span><input data-vf="price" inputmode="decimal" value="${esc(String(v.price ?? '').replace('.', ','))}"></label><button type="button" class="icon-btn" data-v="var-del" aria-label="Retirer cette marque">${ICON.x}</button></div>`).join('') : '<p class="hint">Aucune marque : ajoute-en au moins une pour pouvoir facturer ce produit.</p>';
   const paintVars = () => { $('#pr-vars', el).innerHTML = varsHtml(); };
   paintVars();
   el.addEventListener('input', e => { const r = e.target.closest('[data-vi]'); if (r && e.target.dataset.vf) vars[+r.dataset.vi][e.target.dataset.vf] = e.target.value; });
@@ -3601,12 +3637,13 @@ function openProduct(id) {
     if (b.dataset.v === 'var-del') { vars.splice(+b.closest('[data-vi]').dataset.vi, 1); paintVars(); return; }
     if (b.dataset.v !== 'save') return;
     const name = f.elements.name.value.trim(); if (!name) { f.querySelector('[data-req="name"]').classList.add('missing'); return; }
-    const doc = { name, kind: f.elements.kind.value, calc: f.elements.calc.value, dose: L.num(f.elements.dose.value), doseUnit: f.elements.doseUnit.value, step: L.num(f.elements.step.value), pack: f.elements.pack.value.trim(), packSize: L.num(f.elements.packSize.value), packUnit: f.elements.packUnit.value, price: L.num(f.elements.price.value) };
+    const doc = { name, kind: f.elements.kind.value, calc: f.elements.calc.value, dose: L.num(f.elements.dose.value), doseUnit: f.elements.doseUnit.value, step: L.num(f.elements.step.value), pack: f.elements.pack.value.trim(), packSize: L.num(f.elements.packSize.value), packUnit: f.elements.packUnit.value, price: null };
     if (doc.calc === 'step' && (!doc.dose || !doc.step)) { toast('Renseigne la dose et le palier.', true); return; }
     if (doc.calc === 'fixe' && !doc.dose) { toast('Renseigne la dose.', true); return; }
     const vbad = vars.find(v => (v.name || '').trim() && L.num(v.price) == null);
     if (vbad) { toast(`Indique le prix de la marque « ${vbad.name.trim()} ».`, true); return; }
     doc.variants = vars.filter(v => (v.name || '').trim()).map(v => ({ id: v.id || uid(), name: v.name.trim(), price: L.num(v.price) }));
+    if (!doc.variants.length && p.price != null && p.price !== '') doc.price = p.price; // ancien prix unique, gardé tant qu'aucune marque n'est créée
     closeSheet();
     await run(put('products', id || uid(), doc), 'Produit enregistré');
   });

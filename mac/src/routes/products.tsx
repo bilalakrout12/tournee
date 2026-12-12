@@ -88,7 +88,7 @@ const Products = () => {
         pack: (values.pack || "").trim(),
         packSize: values.packSize ?? null,
         packUnit: values.packUnit,
-        price: values.price ?? null,
+        price: null,
         variants: (values.variants || [])
           .filter((v) => (v?.name || "").trim())
           .map((v) => ({ id: v.id || newId(), name: v.name.trim(), price: v.price ?? null })),
@@ -140,9 +140,8 @@ const Products = () => {
           { title: "Produit", dataIndex: "name", render: (v: string) => <Text strong>{v}</Text> },
           { title: "Rôle", dataIndex: "kind", width: 150, render: (v: string) => KINDS[v] || "Autre" },
           { title: "Conditionnement", dataIndex: "pack", width: 170, render: (v: string) => v || "—" },
-          { title: "Prix standard", dataIndex: "price", width: 130, align: "right", render: eur },
           {
-            title: "Marques et magasins",
+            title: "Marques et prix",
             key: "variants",
             render: (p: any) =>
               (p.variants || []).length ? (
@@ -217,24 +216,15 @@ const Products = () => {
               </Form.Item>
             </Col>
           </Row>
-          <Row gutter={12}>
-            <Col span={12}>
-              <Form.Item name="price" label="Prix de vente standard (€)">
-                <InputNumber min={0} step={0.5} style={{ width: "100%" }} decimalSeparator="," />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="kind" label="Rôle (pour le calcul des doses)">
-                <Select options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} />
-              </Form.Item>
-            </Col>
-          </Row>
+          <Form.Item name="kind" label="Rôle (pour le calcul des doses)">
+            <Select options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} />
+          </Form.Item>
 
-          <Text strong>Marques et magasins</Text>
+          <Text strong>Marques et prix</Text>
           <div style={{ marginBottom: 8 }}>
             <Text type="secondary">
-              Une ligne par marque ou magasin, avec son prix. À l'achat, tu choisis la marque et le prix suit ; la facture
-              n'affiche que le nom du produit.
+              Le prix dépend de la marque ou du magasin : une ligne par marque, avec son prix. À l'achat, tu choisis la
+              marque et le prix suit ; la facture n'affiche que le nom du produit.
             </Text>
           </div>
           <Form.List name="variants">
