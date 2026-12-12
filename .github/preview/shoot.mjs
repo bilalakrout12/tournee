@@ -10,7 +10,7 @@ const INV = [
   ["F-2026-041", "Villa Les Pins", -3, 46500, "sent"], ["F-2026-040", "M. Gregory", -8, 31000, "paid"],
   ["F-2026-039", "Résidence Azur", -15, 128000, "overdue"], ["F-2026-038", "Mme Laurent", -20, 21500, "draft"],
   ["F-2026-037", "Domaine du Cap — Société Civile Immobilière des Pins Parasols", -32, 89000, "paid"],
-].map(([number, clientName, d, total, state], i) => ({ id: "i" + i, number, clientName, date: day(d), dueDate: day(d + 30), total, subTotal: total, taxTotal: 0, state, clientId: "c" + i, currency: "EUR", kind: "invoice", organizationId: "o1" }));
+].map(([number, clientName, d, total, state], i) => ({ id: "i" + i, number, clientName, date: now.getTime() + d * 864e5, dueDate: now.getTime() + (d + 30) * 864e5, total, subTotal: total, taxTotal: 0, state, clientId: "c" + i, currency: "EUR", kind: "invoice", organizationId: "o1" }));
 const CLIENTS = ["Villa Les Pins", "M. Gregory", "Résidence Azur", "Mme Laurent", "Domaine du Cap"].map((name, i) => ({ id: "c" + i, name, email: "client" + i + "@exemple.fr", phone: "06 12 34 56 7" + i, address: "Gassin", vatNumber: "", website: "", emails: JSON.stringify(["contact" + i + "@exemple.fr"]) }));
 const init = `(() => {
   const D = { get_organizations: [${JSON.stringify(ORG)}], get_organization: ${JSON.stringify(ORG)}, get_invoices: ${JSON.stringify(INV)}, get_clients: ${JSON.stringify(CLIENTS)}, get_tax_rates: [], get_services: [], get_projects: [], get_tags: [], get_time_entries: [] };

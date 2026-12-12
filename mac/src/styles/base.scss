@@ -188,3 +188,8 @@ body {
 // Tableaux encadrés (taux de TVA) : mêmes lignes fines que les autres
 .ant-table-bordered .ant-table-container { border-color: var(--line) !important; border-radius: 12px; }
 .ant-table-bordered .ant-table-cell { border-color: var(--line) !important; }
+
+// Numéros, dates et montants sur une seule ligne ; le texte long (client) passe à la ligne
+.ant-table-tbody > tr > td:first-child,
+.ant-table-tbody > tr > td.ant-table-cell[style*="text-align: right"],
+.ant-table-tbody > tr > td.ant-table-cell-align-right { white-space: nowrap; }
