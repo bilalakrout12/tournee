@@ -286,6 +286,13 @@ input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(-
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
 .check{display:flex;align-items:center;gap:10px;font-weight:400;cursor:pointer;min-height:32px}
+.qsched{display:grid;gap:8px;padding:10px 12px;background:var(--surface);border-radius:12px}
+.qsched-f{display:flex;align-items:flex-end;gap:6px}
+.qsched input,.qsched select{background:var(--bg)}
+.qlist{display:grid}
+.qitem{appearance:none;border:0;background:none;color:inherit;font:inherit;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:.5px solid var(--line);cursor:pointer}
+.qitem:first-child{border-top:0}
+.qt{display:grid;gap:2px;min-width:0}
 .picklist{display:grid;background:var(--surface);border-radius:12px;overflow:hidden}
 .picklist label{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;cursor:pointer;border-top:.5px solid var(--line)}
 .picklist label:first-child{border-top:0}
@@ -1029,7 +1036,7 @@ function merge(a, b) {
 /* ---------- État ---------- */
 const T0 = today();
 const STOPS_FROM = L.addDays(T0, -120), VISITS_FROM = L.addDays(T0, -365), LINES_FROM = L.addMonths(L.ym(T0), -13);
-const S = { ready: false, synced: false, slow: false, error: null, pools: {}, stops: {}, visits: {}, needs: {}, lines: {}, extraLines: {}, products: {}, invoiced: {}, settingsDoc: null };
+const S = { ready: false, synced: false, slow: false, error: null, pools: {}, stops: {}, visits: {}, needs: {}, lines: {}, extraLines: {}, products: {}, invoiced: {}, quotes: {}, mac: {}, settingsDoc: null };
 const UI = { tab: 'planning', week: L.mondayOf(T0), day: T0, poolId: null, billMonth: L.ym(T0), search: '', openBill: {} };
 let db = null, assets = null, downloads = null;
 const settings = () => merge(DEFAULTS, S.settingsDoc || {});
@@ -1090,7 +1097,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.13.1';
+const APP_VERSION = '1.14.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1170,7 +1177,7 @@ const LocalDB = (() => {
 const Cloud = (() => {
   const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const K_CFG = 'tournee-cloud-cfg', K_DIRTY = 'tournee-cloud-dirty';
-  const COLS = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced'];
+  const COLS = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced', 'quotes', 'mac'];
   const st = { phase: 'off', user: null, pending: 0, last: null, error: '' };
   let fb = null, fs = null, au = null, loadP = null, userHook = null;
   const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
@@ -1849,7 +1856,7 @@ async function boot() {
   try { await seedIfEmpty(); } catch { }
   try { await migrate13(); } catch { }
   try { await migrate110(); } catch { }
-  const keys = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced'];
+  const keys = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced', 'quotes', 'mac'];
   const seen = new Set(), confirmed = new Set();
   const timer = setTimeout(() => { if (!S.synced) { S.slow = true; schedule(); } }, 10000);
   const mark = (k, meta) => {
@@ -1867,6 +1874,8 @@ async function boot() {
   col('needs', db.collection('needs'));
   col('lines', db.collection('lines').where('month', '>=', LINES_FROM));
   col('invoiced', db.collection('invoiced'));
+  col('quotes', db.collection('quotes'));
+  col('mac', db.collection('mac'));
   db.doc('settings/main').onSnapshot(d => { S.settingsDoc = d.exists ? d.data() : null; mark('settings', d.metadata); }, fail);
 }
 
@@ -3288,6 +3297,326 @@ function openBuy(needId) {
   });
 }
 
+/* ========== DEVIS (sans le Mac) ==========
+   Le Mac copie ses réglages dans mac/org, mac/services, mac/clients. Le devis est fait ici,
+   numéroté à la suite du Mac, mis en PDF sur le téléphone, puis repris par le Mac (quotes/<id>). */
+const HW = {"R":[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,350,556,350,222,556,333,1000,556,556,333,1000,667,333,1000,350,611,350,350,222,222,333,333,350,556,1000,333,1000,500,333,944,350,500,667,278,333,556,556,556,556,260,556,333,737,370,556,584,333,737,333,400,584,333,333,333,556,537,278,333,333,365,556,834,834,834,611,667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,584,611,556,556,556,556,500,556,500],"B":[278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,350,556,350,278,556,500,1000,556,556,333,1000,667,333,1000,350,611,350,350,278,278,500,500,350,556,1000,333,1000,556,333,944,350,500,667,278,333,556,556,556,556,280,556,333,737,370,556,584,333,737,333,400,584,333,333,333,611,556,278,333,333,365,556,834,834,834,611,722,722,722,722,722,722,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,556,556,556,556,556,278,278,278,278,611,611,611,611,611,611,611,584,611,611,611,611,611,556,611,556]};
+const PdfDoc = (() => {
+  const W = 595.28, H = 841.89;
+  const UP = { 0x20ac: 128, 0x201a: 130, 0x192: 131, 0x201e: 132, 0x2026: 133, 0x2020: 134, 0x2021: 135, 0x2c6: 136, 0x2030: 137, 0x160: 138, 0x2039: 139, 0x152: 140, 0x17d: 142, 0x2018: 145, 0x2019: 146, 0x201c: 147, 0x201d: 148, 0x2022: 149, 0x2013: 150, 0x2014: 151, 0x2dc: 152, 0x2122: 153, 0x161: 154, 0x203a: 155, 0x153: 156, 0x17e: 158, 0x178: 159, 0x202f: 160, 0x2009: 32, 0x2002: 32, 0x2003: 32 };
+  const code = ch => { const c = ch.codePointAt(0); if (c >= 32 && c < 127) return c; if (c >= 160 && c <= 255) return c; return UP[c] != null ? UP[c] : 63; };
+  const width = (s, bold, size) => { const t = HW[bold ? 'B' : 'R']; let w = 0; for (const ch of String(s)) { const c = code(ch); w += t[c - 32] || 556; } return w / 1000 * size; };
+  const esc8 = s => { let o = ''; for (const ch of String(s)) { const c = code(ch); if (c === 40 || c === 41 || c === 92) o += '\\' + String.fromCharCode(c); else o += String.fromCharCode(c); } return o; };
+  const rgb = hex => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); const n = m ? parseInt(m[1], 16) : 0; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255].map(x => +x.toFixed(3)).join(' '); };
+  function create() {
+    const pages = [[]]; const images = [];
+    let cur = pages[0];
+    const d = {
+      W, H,
+      width,
+      newPage() { cur = []; pages.push(cur); },
+      text(s, x, y, { size = 10, bold = false, color = '#000000', align = 'left' } = {}) {
+        s = String(s); if (!s) return;
+        let xx = x; if (align === 'right') xx = x - width(s, bold, size); else if (align === 'center') xx = x - width(s, bold, size) / 2;
+        cur.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${rgb(color)} rg ${xx.toFixed(2)} ${(H - y - size * 0.8).toFixed(2)} Td (${esc8(s)}) Tj ET`);
+      },
+      line(x1, y1, x2, y2, { w = 0.5, color = '#868686' } = {}) { cur.push(`${rgb(color)} RG ${w} w ${x1.toFixed(2)} ${(H - y1).toFixed(2)} m ${x2.toFixed(2)} ${(H - y2).toFixed(2)} l S`); },
+      rect(x, y, w, h, { fill = null, stroke = null, lw = 0.5 } = {}) {
+        if (fill) cur.push(`${rgb(fill)} rg ${x.toFixed(2)} ${(H - y - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+        if (stroke) cur.push(`${rgb(stroke)} RG ${lw} w ${x.toFixed(2)} ${(H - y - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`);
+      },
+      image(jpeg, pw, ph, x, y, w, h) { images.push({ jpeg, pw, ph }); const n = images.length; cur.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${(H - y - h).toFixed(2)} cm /Im${n} Do Q`); },
+      wrap(s, maxW, bold, size) {
+        const out = [];
+        String(s || '').split('\n').forEach(par => {
+          const words = par.split(/ +/); let line = '';
+          words.forEach(wd => { const t = line ? line + ' ' + wd : wd; if (width(t, bold, size) <= maxW || !line) line = t; else { out.push(line); line = wd; } });
+          out.push(line);
+        });
+        return out;
+      },
+      blob(title) {
+        const chunks = []; let len = 0; const offs = [];
+        const add = s => { const b = typeof s === 'string' ? Uint8Array.from(s, c => c.charCodeAt(0) & 255) : s; chunks.push(b); len += b.length; };
+        const obj = (n, body) => { offs[n] = len; add(`${n} 0 obj\n`); body.forEach(add); add('\nendobj\n'); };
+        add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+        const nP = pages.length, nI = images.length;
+        // 1 catalogue, 2 pages, 3-4 polices, 5 infos, puis images, puis (page, contenu) par page
+        const imgBase = 6, pageBase = imgBase + nI;
+        const kids = pages.map((_, i) => `${pageBase + i * 2} 0 R`).join(' ');
+        obj(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
+        obj(2, [`<< /Type /Pages /Kids [${kids}] /Count ${nP} >>`]);
+        obj(3, ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']);
+        obj(4, ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>']);
+        obj(5, [`<< /Title (${esc8(title || '')}) /Producer (Tournée) >>`]);
+        const xo = images.map((_, i) => `/Im${i + 1} ${imgBase + i} 0 R`).join(' ');
+        images.forEach((im, i) => obj(imgBase + i, [`<< /Type /XObject /Subtype /Image /Width ${im.pw} /Height ${im.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.jpeg.length} >>\nstream\n`, im.jpeg, '\nendstream']));
+        pages.forEach((ops, i) => {
+          const content = ops.join('\n');
+          obj(pageBase + i * 2, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ${xo} >> >> /Contents ${pageBase + i * 2 + 1} 0 R >>`]);
+          const bytes = Uint8Array.from(content, c => c.charCodeAt(0) & 255);
+          obj(pageBase + i * 2 + 1, [`<< /Length ${bytes.length} >>\nstream\n`, bytes, '\nendstream']);
+        });
+        const total = pageBase + nP * 2;
+        const xref = len;
+        let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
+        for (let n = 1; n < total; n++) x += String(offs[n]).padStart(10, '0') + ' 00000 n \n';
+        add(x + `trailer\n<< /Size ${total} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+        return new Blob(chunks, { type: 'application/pdf' });
+      }
+    };
+    return d;
+  }
+  return { create };
+})();
+
+const QUOTE_FREQ = { weekly: '1 fois par semaine', biweekly: '1 fois toutes les 2 semaines', monthly: '1 fois par mois', custom: 'Autre (texte libre)…' };
+const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+function quotePeriod(p) {
+  if (!p || !p[0]) return '';
+  const pm = v => { const m = /^(\d{4})-(\d{2})/.exec(v || ''); return m ? { y: +m[1], m: +m[2] - 1 } : null; };
+  const a = pm(p[0]), b = pm(p[1]) || a; if (!a || !b) return '';
+  const an = MONTHS_FR[a.m], bn = MONTHS_FR[b.m], from = w => (/^[aeiouyéèêàâîôû]/i.test(w) ? `D'${w}` : `De ${w}`);
+  if (a.y === b.y && a.m === b.m) return an[0].toUpperCase() + an.slice(1) + ' ' + a.y;
+  if (a.y === b.y) return `${from(an)} à ${bn} ${b.y}`;
+  return `${from(an)} ${a.y} à ${bn} ${b.y}`;
+}
+const quoteFreq = r => r.frequency === 'custom' ? (r.custom || '').trim() : (QUOTE_FREQ[r.frequency] || '');
+const quoteItems = t => String(t || '').split('\n').map(s => s.replace(/^\s*[-•·*–]\s*/, '').trim()).filter(Boolean);
+const longFr = iso => { const d = new Date(iso + 'T12:00:00'); return isNaN(d) ? '' : new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d); };
+const moneyFr = (n, cur) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: cur || 'EUR', minimumFractionDigits: 2 }).format(+n || 0).replace(/[  ]/g, ' ');
+function quoteNumberFor(org, dateIso, pendingCount) {
+  const counter = (+org.quoteNumberCounter || 0) + 1 + pendingCount;
+  const d = new Date(dateIso + 'T12:00:00');
+  const f = org.quoteNumberFormat || 'DEV-{year}-{number}';
+  const num = f.replace('{number}', String(counter)).replace('{year}', String(d.getFullYear())).replace('{y}', String(d.getFullYear() % 100).padStart(2, '0'))
+    .replace('{month}', String(d.getMonth() + 1).padStart(2, '0')).replace('{m}', d.toLocaleString('en', { month: 'short' })).replace('{day}', String(d.getDate()).padStart(2, '0')).replace('{clientCode}', '');
+  return { counter, number: num };
+}
+const macOrg = () => (S.mac.org && S.mac.org.name ? S.mac.org : null);
+const pendingQuotes = org => Object.values(S.quotes).filter(q => !q.macId && q.organizationId === org.organizationId).length;
+
+async function logoJpeg(src) {
+  if (!src) return null;
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    const k = Math.min(1, 480 / Math.max(img.naturalWidth || 480, img.naturalHeight || 360));
+    const w = Math.max(1, Math.round((img.naturalWidth || 480) * k)), h = Math.max(1, Math.round((img.naturalHeight || 360) * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+    g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+    const b64 = c.toDataURL('image/jpeg', 0.9).split(',')[1], bin = atob(b64), a = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    return { jpeg: a, w, h };
+  } catch { return null; }
+}
+
+// Même mise en page que le PDF de devis du Mac (police standard Helvetica)
+async function quotePdf(q, org) {
+  const ap = org.appearance || {}, tx = org.texts || {};
+  const sc = (+ap.fontSize || 10) / 10, z = n => Math.round(n * sc * 10) / 10;
+  const textC = ap.textColor || '#000000', titleC = ap.titleColor || '#000000', acc = ap.accentColor || '#868686', filled = !!ap.tableHeaderFilled;
+  const d = PdfDoc.create(), L0 = 50, R0 = d.W - 50, CW = R0 - L0, BOTTOM = d.H - 80;
+  let y = 50;
+  const need = h => { if (y + h > BOTTOM) { d.newPage(); y = 50; } };
+  const lines = (arr, x, size, opt = {}) => { arr.forEach(t => { d.text(t, x, y, { size, color: opt.color || textC, bold: opt.bold, align: opt.align }); y += size * (opt.lh || 1.35) + (opt.gap || 2); }); };
+  // Titre + logo
+  const title = `Devis ${q.number}`;
+  d.text(title, L0, y, { size: z(24), bold: true, color: titleC });
+  let yl = y + z(24) * 1.2;
+  if (q.subject) { d.text(q.subject, L0, yl + 6, { size: z(11), color: titleC }); yl += 6 + z(11) * 1.3; }
+  let logoH = 0;
+  const lg = await logoJpeg(org.logo);
+  if (lg) { const k = Math.min(120 / lg.w, 90 / lg.h); const w = lg.w * k, h = lg.h * k; d.image(lg.jpeg, lg.w, lg.h, R0 - w, y, w, h); logoH = h; }
+  y = Math.max(yl, y + logoH) + 32;
+  // Client à gauche, entreprise à droite
+  const c = q.client || {}, top = y, half = CW / 2;
+  d.text([c.civility, c.name].filter(Boolean).join(' '), L0, y, { size: z(12), color: titleC }); y += z(12) * 1.25 + 4;
+  const cl = []; String(c.address || '').split('\n').filter(Boolean).forEach(s => cl.push(...d.wrap(s, half - 10, false, z(8)))); if (c.email) cl.push(c.email); if (c.phone) cl.push(c.phone);
+  lines(cl, L0, z(8));
+  const yLeft = y; y = top;
+  d.text(org.name || '', R0, y, { size: z(12), color: titleC, align: 'right' }); y += z(12) * 1.25 + 4;
+  if (tx.activity) { d.text(tx.activity, R0, y, { size: z(9), bold: true, color: textC, align: 'right' }); y += z(9) * 1.3 + 6; }
+  const ol = []; String(org.address || '').split('\n').filter(Boolean).forEach(s => ol.push(s));
+  if (org.registrationNumber) ol.push(`SIRET : ${org.registrationNumber}`); if (org.phone) ol.push(`Tél : ${org.phone}`); if (org.email) ol.push(org.email); if (org.website) ol.push(org.website);
+  lines(ol, R0, z(8), { align: 'right' });
+  y = Math.max(y, yLeft) + 30;
+  // Dates
+  const lx = L0, vx = L0 + CW * 0.22;
+  d.text('Date', lx, y, { size: z(8), color: titleC }); d.text(longFr(q.date), vx, y, { size: z(8), color: textC }); y += z(8) * 1.35 + 8;
+  if (q.validUntil) { d.text('Valable jusqu’au', lx, y, { size: z(8), color: titleC }); d.text(longFr(q.validUntil), vx, y, { size: z(8), color: textC }); y += z(8) * 1.35 + 8; }
+  y += 24;
+  // Tableau Prestation / Prix par passage
+  const det = q.details || {}, pad = 8;
+  const head = (cols, widths) => {
+    const hh = z(8) * 1.2 + pad * 2; need(hh + 40);
+    if (filled) d.rect(L0, y, CW, hh, { fill: titleC });
+    let x = L0;
+    cols.forEach((t, i) => { const w = CW * widths[i], right = i === cols.length - 1 && cols.length === 2 && widths[0] > 0.6; const px = filled ? pad : (i === 0 ? 0 : pad); d.text(t, right ? x + w - (filled ? pad : 0) : x + px, y + pad, { size: z(8), bold: true, color: filled ? '#FFFFFF' : titleC, align: right ? 'right' : 'left' }); x += w; });
+    y += hh; if (!filled) d.line(L0, y, R0, y, { w: 2, color: acc });
+  };
+  head(['Prestation', 'Prix par passage'], [0.72, 0.28]);
+  const inc = quoteItems(det.included), colW = CW * 0.72 - pad * 2;
+  const incLines = []; inc.forEach(t => { const w = d.wrap(t, colW - 10, false, z(8)); incLines.push('-  ' + w[0], ...w.slice(1).map(s => '    ' + s)); });
+  const rowH = pad * 2 + z(10) * 1.3 + 4 + incLines.length * (z(8) * 1.35 + 2);
+  need(rowH);
+  const ry = y, tx0 = filled ? L0 + pad : L0;
+  y += pad; d.text(det.title || '', tx0, y, { size: z(10), bold: true, color: textC }); y += z(10) * 1.3 + 4;
+  lines(incLines, tx0, z(8));
+  d.text(moneyFr(det.pricePerPassage, q.currency), filled ? R0 - pad : R0, ry + rowH / 2 - z(10) / 2, { size: z(10), bold: true, color: textC, align: 'right' });
+  y = ry + rowH; d.line(L0, y, R0, y, { w: filled ? 0.5 : 2, color: acc });
+  // Mentions légales
+  y += 4;
+  if (tx.legalMentions) { const lm = d.wrap(tx.legalMentions, CW, false, z(8)); need(lm.length * z(8) * 1.35 + 16); lm.forEach(t => { d.text(t, L0 + CW / 2, y, { size: z(8), color: textC, align: 'center' }); y += z(8) * 1.35; }); y += 16; } else y += 16;
+  // Planning
+  const sch = (det.schedule || []).filter(r => r && (r.period || quoteFreq(r)));
+  if (sch.length) {
+    head(['Période', 'Fréquence de passage'], [0.5, 0.5]);
+    sch.forEach((r, i) => {
+      const hh = z(8) * 1.35 + pad * 2; need(hh);
+      d.text(quotePeriod(r.period), filled ? L0 + pad : L0, y + pad, { size: z(8), color: textC });
+      d.text(quoteFreq(r), L0 + CW / 2 + pad, y + pad, { size: z(8), color: textC });
+      y += hh; d.line(L0, y, R0, y, { w: i === sch.length - 1 && !filled ? 2 : 0.5, color: acc });
+    });
+    y += 20;
+  }
+  const para = (t, gapAfter) => { if (!t) return; const ls = d.wrap(t, CW, false, z(8)); need(ls.length * z(8) * 1.45 + gapAfter); ls.forEach(s => { d.text(s, L0, y, { size: z(8), color: textC }); y += z(8) * 1.45; }); y += gapAfter; };
+  para(q.notes, 16);
+  para(tx.quoteTerms, 10);
+  // Bon pour accord
+  const acc1 = tx.quoteAcceptance ? d.wrap(tx.quoteAcceptance, CW, false, z(8)) : [];
+  need(acc1.length * z(8) * 1.45 + 100);
+  acc1.forEach(s => { d.text(s, L0, y, { size: z(8), color: textC }); y += z(8) * 1.45; }); if (acc1.length) y += 10;
+  y += 6; d.rect(L0, y, CW / 2, 80, { stroke: acc, lw: 0.5 });
+  d.text('Date :', L0 + 8, y + 8, { size: z(8), color: textC }); d.text('Signature :', L0 + 8, y + 8 + z(8) * 1.35 + 18, { size: z(8), color: textC });
+  // Pied de page (sur la dernière page, comme le Mac l'affiche en bas)
+  const foot = [[org.bankName, org.iban].filter(Boolean).join(' '), org.registrationNumber ? `SIRET ${org.registrationNumber}` : '', org.vatin ? `TVA ${org.vatin}` : ''].filter(Boolean);
+  if (foot.length) {
+    const fy = d.H - 30 - z(8) * 1.35 - 8; d.line(L0, fy, R0, fy, { w: 0.5, color: acc });
+    foot.forEach((t, i) => { const al = foot.length === 1 ? 'center' : i === 0 ? 'left' : i === foot.length - 1 ? 'right' : 'center'; d.text(t, al === 'left' ? L0 : al === 'right' ? R0 : L0 + CW / 2, fy + 8, { size: z(8), color: textC, align: al }); });
+  }
+  return d.blob(title);
+}
+
+function quoteMessage(q, org) {
+  const t = org.messages || {}, c = q.client || {};
+  const vars = { '{civilite}': c.civility || '', '{nom}': c.name || '', '{numero}': q.number, '{montant}': moneyFr((q.details || {}).pricePerPassage, q.currency), '{echeance}': q.validUntil ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(q.validUntil + 'T12:00:00')) : '', '{prestation}': (q.details || {}).title || '', '{entreprise}': org.name || '', '{mois}': '' };
+  const fill = s => Object.entries(vars).reduce((a, [k, v]) => a.split(k).join(v), String(s || '')).replace(/ {2,}/g, ' ').replace(/Bonjour ,/, 'Bonjour,');
+  return { subject: fill(t.quoteSubject || 'Devis {numero} – {entreprise}'), body: fill(t.quoteBody || 'Bonjour {civilite} {nom},\n\nVoici votre devis n° {numero}.\n\nBonne journée,\n{entreprise}') };
+}
+
+function openQuote() {
+  const org = macOrg();
+  if (!org) {
+    openSheet({ title: 'Nouveau devis', html: `<div class="callout"><b>Réglages du Mac pas encore copiés</b><p>Ouvre Tournée Mac une fois, connecté à Tournée (encart en haut de la page Factures). Il copie ton entreprise, tes prestations, tes clients et ta numérotation ; ensuite les devis se font ici, même Mac éteint.</p></div>` });
+    return;
+  }
+  const services = ((S.mac.services || {}).list || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const clients = ((S.mac.clients || {}).list || []).filter(c => c.name).slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const dt = today(), valid = (() => { const x = new Date(dt + 'T12:00:00'); x.setDate(x.getDate() + 30); return x.toISOString().slice(0, 10); })();
+  const freqOpts = v => Object.entries(QUOTE_FREQ).map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const schedRow = (r = { frequency: 'weekly' }) => `<div class="qsched" data-row><div class="grid2"><label class="f"><span>De</span><input type="month" data-q="from" value="${esc((r.period || [])[0] || '')}"></label><label class="f"><span>À</span><input type="month" data-q="to" value="${esc((r.period || [])[1] || '')}"></label></div><div class="qsched-f"><label class="f" style="flex:1"><span>Fréquence</span><select data-q="freq">${freqOpts(r.frequency)}</select></label><button type="button" class="icon-btn" data-q="del" aria-label="Retirer la ligne">${ICON.x}</button></div><label class="f" data-q="customwrap" ${r.frequency === 'custom' ? '' : 'hidden'}><span>Fréquence (texte)</span><input data-q="custom" value="${esc(r.custom || '')}"></label></div>`;
+  const el = openSheet({
+    title: 'Nouveau devis',
+    html: `<form class="form" id="qform" novalidate>
+      <p class="muted sm" id="q-num"></p>
+      <label class="f"><span>Client</span><select name="client"><option value="">Nouveau client…</option>${clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
+      <div id="q-new" class="form">
+        <div class="grid2"><label class="f" data-req="cname"><span>Nom</span><input name="cname" autocomplete="off"></label><label class="f"><span>Civilité</span><select name="civ"><option value="">—</option><option>M.</option><option>Mme</option><option>M. et Mme</option></select></label></div>
+        <label class="f"><span>Adresse</span><textarea name="caddr" rows="2"></textarea></label>
+        <div class="grid2"><label class="f"><span>E-mail</span><input name="cmail" type="email" inputmode="email" autocomplete="off"></label><label class="f"><span>Téléphone</span><input name="cphone" type="tel" inputmode="tel"></label></div>
+      </div>
+      ${services.length ? `<label class="f"><span>Depuis le catalogue</span><select name="service"><option value="">—</option>${services.map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.price ? ' · ' + eur(s.price) : ''}</option>`).join('')}</select></label>` : ''}
+      <label class="f" data-req="title"><span>Prestation</span><input name="title" placeholder="ex. Entretien complet"></label>
+      <label class="f"><span>Ce qui est inclus <small>(une ligne par élément)</small></span><textarea name="included" rows="4" placeholder="Aspiration du bassin&#10;Nettoyage de la ligne d’eau"></textarea></label>
+      <label class="f" data-req="price"><span>Prix par passage (€)</span><input name="price" inputmode="decimal"></label>
+      <div class="f"><span>Planning</span><div id="q-rows" class="form">${schedRow()}</div><button type="button" class="btn sm ghost" data-q="add" style="justify-self:start">+ Période</button></div>
+      <label class="f"><span>Intitulé <small>(facultatif)</small></span><input name="subject" placeholder="ex. Entretien de piscine – saison 2027"></label>
+      <div class="grid2"><label class="f"><span>Date</span><input type="date" name="date" value="${dt}"></label><label class="f"><span>Valable jusqu’au</span><input type="date" name="valid" value="${valid}"></label></div>
+      <label class="f"><span>Notes <small>(imprimées sous le planning)</small></span><textarea name="notes" rows="2"></textarea></label>
+    </form>`,
+    foot: `<button class="btn primary" data-v="save">Créer le devis (PDF)</button>`
+  });
+  const f = $('#qform', el);
+  const showNum = () => { const n = quoteNumberFor(org, f.elements.date.value || dt, pendingQuotes(org)); $('#q-num', el).textContent = `Devis ${n.number} · numéroté à la suite du Mac`; };
+  const toggleNew = () => { $('#q-new', el).hidden = !!f.elements.client.value; };
+  showNum(); toggleNew();
+  f.addEventListener('change', e => {
+    const t = e.target;
+    if (t.name === 'client') toggleNew();
+    if (t.name === 'date') showNum();
+    if (t.name === 'service') {
+      const s = services.find(x => x.id === t.value); if (!s) return;
+      const ls = String(s.description || '').split('\n'); const first = (ls.shift() || '').trim();
+      f.elements.title.value = first || s.name; f.elements.included.value = ls.join('\n').trim() || f.elements.included.value;
+      if (s.price) f.elements.price.value = String(s.price).replace('.', ',');
+    }
+    if (t.dataset.q === 'freq') { const w = t.closest('[data-row]').querySelector('[data-q="customwrap"]'); w.hidden = t.value !== 'custom'; }
+  });
+  f.addEventListener('click', e => {
+    const b = e.target.closest('[data-q]'); if (!b) return;
+    if (b.dataset.q === 'add') { $('#q-rows', el).insertAdjacentHTML('beforeend', schedRow()); }
+    if (b.dataset.q === 'del') { const rows = el.querySelectorAll('[data-row]'); if (rows.length > 1) b.closest('[data-row]').remove(); }
+  });
+  el.addEventListener('click', async e => {
+    if (!e.target.closest('[data-v="save"]')) return;
+    const miss = [];
+    const cid = f.elements.client.value, mc = clients.find(c => c.id === cid);
+    if (!mc && !f.elements.cname.value.trim()) miss.push('cname');
+    if (!f.elements.title.value.trim()) miss.push('title');
+    const price = L.num(f.elements.price.value); if (price == null) miss.push('price');
+    f.querySelectorAll('.missing').forEach(x => x.classList.remove('missing'));
+    if (miss.length) { miss.forEach(k => { const x = f.querySelector(`[data-req="${k}"]`); if (x) x.classList.add('missing'); }); toast('Complète les champs en rouge', true); return; }
+    const date = f.elements.date.value || dt, n = quoteNumberFor(org, date, pendingQuotes(org));
+    const schedule = [...el.querySelectorAll('[data-row]')].map(r => {
+      const from = r.querySelector('[data-q="from"]').value, to = r.querySelector('[data-q="to"]').value, fr = r.querySelector('[data-q="freq"]').value;
+      return { ...(from ? { period: [from, to || from] } : {}), frequency: fr, ...(fr === 'custom' ? { custom: r.querySelector('[data-q="custom"]').value.trim() } : {}) };
+    });
+    const q = {
+      organizationId: org.organizationId, number: n.number, counter: n.counter, date, validUntil: f.elements.valid.value || null,
+      subject: f.elements.subject.value.trim() || null, currency: org.currency || 'EUR',
+      client: mc ? { macId: mc.id, name: mc.name, civility: mc.civility || '', address: mc.address || '', email: mc.email || '', phone: mc.phone || '' }
+        : { macId: null, name: f.elements.cname.value.trim(), civility: f.elements.civ.value, address: f.elements.caddr.value.trim(), email: f.elements.cmail.value.trim(), phone: f.elements.cphone.value.trim() },
+      details: { serviceId: (f.elements.service && f.elements.service.value) || null, title: f.elements.title.value.trim(), included: f.elements.included.value.trim(), pricePerPassage: price, schedule },
+      notes: f.elements.notes.value.trim() || null, createdAt: new Date().toISOString(), sentAt: null, macId: null
+    };
+    const id = uid();
+    await run([put('quotes', id, q)], `Devis ${q.number} créé`);
+    openQuoteReady(id);
+  });
+}
+
+const quoteFiles = new Map();
+async function openQuoteReady(id) {
+  const q = S.quotes[id] || (await db.collection('quotes').doc(id).get().then(d => d.exists ? { id, ...d.data() } : null).catch(() => null));
+  const org = macOrg(); if (!q || !org) return;
+  const el = openSheet({ title: `Devis ${q.number}`, html: `<div class="result"><span>${esc((q.client || {}).name || '')}</span><b>${eur((q.details || {}).pricePerPassage)}</b><small>par passage · ${esc((q.details || {}).title || '')}</small></div><p class="hint" id="q-state">Préparation du PDF…</p>`, foot: `<div class="row-actions" style="width:100%"><button class="btn" data-v="view" disabled>Voir le PDF</button><button class="btn primary" data-v="share" disabled style="flex:1">Envoyer au client</button></div>` });
+  let file = quoteFiles.get(id);
+  try { if (!file) { const blob = await quotePdf(q, org); file = new File([blob], `Devis ${q.number}.pdf`.replace(/[/\\:]/g, '-'), { type: 'application/pdf' }); quoteFiles.set(id, file); } }
+  catch (err) { $('#q-state', el).textContent = 'Le PDF n’a pas pu être créé : ' + (err && err.message || err); return; }
+  if (!sheetEl || sheetEl !== el) return;
+  el.querySelectorAll('[data-v]').forEach(b => { b.disabled = false; });
+  const msg = quoteMessage(q, org);
+  $('#q-state', el).textContent = q.macId ? 'Ce devis est aussi dans Tournée Mac.' : 'Il sera ajouté à Tournée Mac à sa prochaine ouverture, avec le même numéro.';
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    if (b.dataset.v === 'view') { const u = URL.createObjectURL(file); const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); return; }
+    if (b.dataset.v === 'share') {
+      const data = { files: [file], title: msg.subject, text: msg.body };
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share(data);
+        else { const u = URL.createObjectURL(file); const a = document.createElement('a'); a.href = u; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+        if (!q.sentAt) await run([upd('quotes', id, { sentAt: new Date().toISOString() })], 'Devis envoyé');
+      } catch (err) { if (!err || err.name !== 'AbortError') toast('Envoi impossible : ' + (err && err.message || err), true); }
+    }
+  });
+}
+
+function quotesCard() {
+  const list = Object.values(S.quotes).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 6);
+  if (!list.length) return '';
+  return `<section class="card"><div class="card-head"><h2>Devis faits sur l’iPhone</h2></div><div class="qlist">${list.map(q => `<button class="qitem" data-action="quote-open" data-id="${esc(q.id)}"><span class="qt"><strong>${esc(q.number)}</strong><span class="muted sm">${esc((q.client || {}).name || '')} · ${shortDate(q.date)}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="num">${eur((q.details || {}).pricePerPassage)}</span>${q.macId ? '<span class="badge ok">Dans le Mac</span>' : '<span class="badge">En attente du Mac</span>'}</span></button>`).join('')}</div></section>`;
+}
+
 /* ========== FACTURATION ========== */
 const loadedMonths = new Set();
 function ensureMonth(m) {
@@ -3305,13 +3634,13 @@ function viewBilling() {
   const by = {}; lines.forEach(l => { const k = lineKey(l); (by[k] = by[k] || []).push(l); });
   const ids = Object.keys(by).sort((a, b) => billName(a, by[a]).localeCompare(billName(b, by[b]), 'fr'));
   let h = `<div class="weekbar"><div class="monthnav"><button class="icon-btn" data-action="bill-month" data-delta="-1" aria-label="Mois précédent">${ICON.left}</button><strong>${monthLabel(m)}</strong><button class="icon-btn" data-action="bill-month" data-delta="1" aria-label="Mois suivant">${ICON.right}</button></div>
-    <div class="weekactions"><button class="btn sm ghost" data-action="add-line">+ Ligne manuelle</button><button class="btn sm ghost" data-action="export-csv" ${lines.length ? '' : 'disabled'}>Exporter en CSV</button>${settings().ardoise ? `<button class="btn sm primary" data-action="export-ardoise" ${lines.length ? '' : 'disabled'}>Exporter le mois pour Ardoise</button>` : ''}</div></div>`;
+    <div class="weekactions"><button class="btn sm primary" data-action="new-quote">Nouveau devis</button><button class="btn sm ghost" data-action="add-line">+ Ligne manuelle</button><button class="btn sm ghost" data-action="export-csv" ${lines.length ? '' : 'disabled'}>Exporter en CSV</button>${settings().ardoise ? `<button class="btn sm primary" data-action="export-ardoise" ${lines.length ? '' : 'disabled'}>Exporter le mois pour Ardoise</button>` : ''}</div></div>`;
   h += `<div class="tiles">
     <div class="tile"><span>Total du mois</span><b>${eur(total)}</b></div>
     <div class="tile"><span>Passages</span><b>${nPass}${nPonct ? ` <small class="muted">+ ${nPonct} ponct.</small>` : ''}</b></div>
     <div class="tile"><span>Dont produits</span><b>${eur(prodTotal)}</b></div></div>
     <p class="hint">Montants sans TVA (franchise en base). Sur tes factures : « TVA non applicable, art. 293 B du CGI ».</p>`;
-  if (!lines.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>`; return h; }
+  if (!lines.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>` + quotesCard(); return h; }
   ids.forEach(pid => {
     const ls = by[pid].sort((a, b) => (a.date || '').localeCompare(b.date || '')), p = S.pools[pid], isGuest = pid.startsWith('g:');
     const sum = ls.reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
@@ -3324,6 +3653,7 @@ function viewBilling() {
       <div class="row-actions"><button class="btn sm ${inv ? 'ghost' : 'primary'}" data-action="bill-invoiced" data-id="${pid}">${inv ? 'Marquer non facturé' : 'Marquer comme facturé'}</button><button class="btn sm ghost" data-action="add-line" data-pool="${pid}">+ Ligne</button></div></div>` : ''}
     </section>`;
   });
+  h += quotesCard();
   return h;
 }
 function openAddLine(poolId) {
@@ -3725,6 +4055,8 @@ const ACTIONS = {
   'bill-invoiced': async b => { const k = `${b.dataset.id}_${UI.billMonth}`; await run(S.invoiced[k] ? del('invoiced', k) : put('invoiced', k, { at: new Date().toISOString() })); },
   'line-del': async b => { if (!armed(b, 'Suppr.')) return; const id = b.dataset.id; if (S.extraLines[id]) delete S.extraLines[id]; await run(del('lines', id), 'Ligne supprimée'); },
   'add-line': b => openAddLine(b.dataset.pool || null),
+  'new-quote': () => openQuote(),
+  'quote-open': b => openQuoteReady(b.dataset.id),
   'export-csv': () => exportCsv(),
   'export-ardoise': () => exportArdoise(),
   'edit-settings': b => openSettings(b.dataset.sec),

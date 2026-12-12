@@ -1,0 +1,170 @@
+// Devis à distance : le Mac copie dans le cloud ce dont l'iPhone a besoin pour faire un devis
+// (entreprise, textes, apparence, numérotation, prestations, clients), puis reprend dans sa base
+// les devis faits sur l'iPhone, avec le même numéro.
+import { invoke } from "@tauri-apps/api/core";
+import { nanoid } from "nanoid";
+
+import { getCloud, isCloudReady, markQuoteImported, putMac } from "src/utils/cloud";
+import { generateClientCode } from "src/utils/client";
+import { parseAppearance } from "src/utils/appearance";
+import { parseDocumentTexts } from "src/utils/documents";
+import { parseTemplates } from "src/utils/messages";
+import { clientEmails } from "src/utils/tournee";
+
+const LOGO_MAX = 600_000; // un document Firestore est limité à 1 Mo
+const lastKey = (orgId: string, part: string) => `tournee-mac-mirror:${orgId}:${part}`;
+
+const decodeLogo = (logo: unknown): string | null => {
+  if (!logo) return null;
+  if (typeof logo === "string") return logo;
+  if (Array.isArray(logo)) return new TextDecoder("utf-8").decode(new Uint8Array(logo));
+  return null;
+};
+
+/** N'écrit que ce qui a changé depuis la dernière copie */
+const putIfChanged = async (orgId: string, part: string, data: Record<string, unknown>) => {
+  const json = JSON.stringify(data);
+  try {
+    if (localStorage.getItem(lastKey(orgId, part)) === json) return;
+  } catch {
+    /* stockage indisponible : on écrit quand même */
+  }
+  if (await putMac(part, data)) {
+    try {
+      localStorage.setItem(lastKey(orgId, part), json);
+    } catch {
+      /* rien */
+    }
+  }
+};
+
+export const pushMirror = async (organizationId: string) => {
+  if (!isCloudReady()) return;
+  const org = await invoke<any>("get_organization", { organizationId });
+  if (!org) return;
+  const logo = decodeLogo(org.logo);
+  const appearance = parseAppearance(org.pdf_appearance);
+  // La police importée (fichier entier) reste sur le Mac ; l'iPhone utilise une police standard
+  const { customFontRegular: _r, customFontBold: _b, ...appearanceLight } = appearance as any;
+  await putIfChanged(organizationId, "org", {
+    organizationId,
+    name: org.name || "",
+    address: org.address || "",
+    email: org.email || "",
+    phone: org.phone || "",
+    website: org.website || "",
+    registrationNumber: org.registration_number || "",
+    vatin: org.vatin || "",
+    bankName: org.bank_name || "",
+    iban: org.iban || "",
+    currency: org.currency || "EUR",
+    logo: logo && logo.length <= LOGO_MAX ? logo : null,
+    texts: parseDocumentTexts(org.document_texts),
+    messages: parseTemplates(org.message_templates),
+    appearance: appearanceLight,
+    quoteNumberFormat: org.quoteNumberFormat || "DEV-{year}-{number}",
+    quoteNumberCounter: Number(org.quoteNumberCounter) || 0,
+  });
+  const services = await invoke<any[]>("get_services", { organizationId });
+  await putIfChanged(organizationId, "services", {
+    list: (services || []).map((s) => ({
+      id: s.id,
+      name: s.name || "",
+      description: s.description || "",
+      unit: s.unit || "",
+      price: (Number(s.unitPrice) || 0) / 100,
+    })),
+  });
+  const clients = await invoke<any[]>("get_clients", { organizationId });
+  await putIfChanged(organizationId, "clients", {
+    list: (clients || []).map((c) => ({
+      id: c.id,
+      name: c.name || "",
+      civility: c.civility || "",
+      address: c.address || "",
+      email: clientEmails(c)[0] || "",
+      phone: c.phone || "",
+    })),
+  });
+};
+
+let importing = false;
+/** Reprend dans la base du Mac les devis faits sur l'iPhone ; renvoie le nombre de devis repris */
+export const importRemoteQuotes = async (organizationId: string): Promise<number> => {
+  if (importing || !isCloudReady()) return 0;
+  const pending = Object.values(getCloud().quotes)
+    .filter((q: any) => !q.macId && q.organizationId === organizationId && q.number)
+    .sort((a: any, b: any) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  if (!pending.length) return 0;
+  importing = true;
+  let done = 0;
+  try {
+    const existing = await invoke<any[]>("get_invoices", { organizationId, kind: "quote" });
+    for (const q of pending as any[]) {
+      // Déjà repris (coupure réseau avant la marque) : on remet juste la marque
+      const twin = (existing || []).find((inv) => inv.importKey === `iphone:${q.id}`);
+      if (twin) {
+        await markQuoteImported(q.id, twin.id);
+        continue;
+      }
+      let clientId = q.client?.macId || null;
+      if (clientId) {
+        const found = await invoke<any>("get_client", { clientId }).catch(() => null);
+        if (!found) clientId = null;
+      }
+      if (!clientId) {
+        const created = await invoke<any>("create_client", {
+          client: {
+            id: nanoid(),
+            organizationId,
+            name: q.client?.name || "Client",
+            code: generateClientCode(q.client?.name || "Client"),
+            address: q.client?.address || null,
+            emails: JSON.stringify(q.client?.email ? [q.client.email] : []),
+            phone: q.client?.phone || null,
+            website: null,
+            registration_number: null,
+            vatin: null,
+            civility: q.client?.civility || null,
+          },
+        });
+        clientId = created.id;
+      }
+      const details = q.details || {};
+      const cents = Math.round((Number(details.pricePerPassage) || 0) * 100);
+      const created = await invoke<any>("create_invoice", {
+        invoice: {
+          id: nanoid(),
+          organizationId,
+          number: q.number,
+          state: q.sentAt ? "sent" : "draft",
+          clientId,
+          date: new Date(q.date).getTime(),
+          dueDate: q.validUntil ? new Date(q.validUntil).getTime() : null,
+          currency: q.currency || "EUR",
+          customerNotes: q.notes || null,
+          overdueCharge: 0,
+          total: cents,
+          taxTotal: 0,
+          subTotal: cents,
+          lineItems: [],
+          kind: "quote",
+          subject: q.subject || null,
+          quoteDetails: JSON.stringify({
+            serviceId: details.serviceId || null,
+            title: details.title || "",
+            included: details.included || "",
+            pricePerPassage: Number(details.pricePerPassage) || 0,
+            schedule: details.schedule || [],
+          }),
+          importKey: `iphone:${q.id}`,
+        },
+      });
+      await markQuoteImported(q.id, created.id);
+      done += 1;
+    }
+  } finally {
+    importing = false;
+  }
+  return done;
+};

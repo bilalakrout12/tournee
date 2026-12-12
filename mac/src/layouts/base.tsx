@@ -11,6 +11,8 @@ import { organizationsAtom, organizationIdAtom, organizationAtom } from "src/ato
 import BrandMark from "src/components/brand-mark";
 import { APP_NAME } from "src/utils/brand";
 import { getCloud, subscribeCloud } from "src/utils/cloud";
+import { importRemoteQuotes, pushMirror } from "src/utils/remote";
+import { setInvoicesAtom } from "src/atoms/invoice";
 
 const { Option } = Select;
 
@@ -39,13 +41,43 @@ const useCloudStatus = () => {
 export default function BaseLayout() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [, contextHolder] = message.useMessage();
+  const [messageApi, contextHolder] = message.useMessage();
+  const refreshInvoices = useSetAtom(setInvoicesAtom);
 
   const organizations = useAtomValue(organizationsAtom);
   const organizationId = useAtomValue(organizationIdAtom);
   const setOrganizationId = useSetAtom(organizationIdAtom);
   const organization = useAtomValue(organizationAtom);
   const cloud = useCloudStatus();
+  const quotesKey = Object.values(cloud.quotes || {})
+    .map((q: any) => `${q.id}:${q.macId || ""}`)
+    .join(",");
+
+  // Devis faits sur l'iPhone → base du Mac ; réglages du Mac → cloud (pour les devis suivants)
+  useEffect(() => {
+    if (cloud.status !== "ready" || !organizationId) return;
+    let alive = true;
+    const run = async () => {
+      try {
+        const n = await importRemoteQuotes(organizationId);
+        if (n > 0 && alive) {
+          messageApi.success(n > 1 ? `${n} devis faits sur l'iPhone ajoutés` : "Devis fait sur l'iPhone ajouté");
+          if (window.location.pathname.startsWith("/quotes")) refreshInvoices("quote");
+        }
+        await pushMirror(organizationId);
+      } catch (error) {
+        console.error("Synchronisation des devis :", error);
+      }
+    };
+    run();
+    const timer = window.setInterval(run, 60_000);
+    window.addEventListener("focus", run);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", run);
+    };
+  }, [cloud.status, organizationId, quotesKey]);
 
   if (!organizationId) {
     navigate("/");

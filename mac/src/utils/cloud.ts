@@ -1,6 +1,6 @@
 // Liaison avec Tournée (iPhone) : même projet Firebase, même compte.
-// Lecture seule : le Mac lit les fiches, les lignes de facturation et les marques « facturé »
-// que le téléphone envoie dans le cloud. Il n'écrit rien dans les données du téléphone.
+// Le Mac lit les fiches, lignes, produits, marques « facturé » et devis faits sur l'iPhone ;
+// il écrit les produits, les marques « facturé » et une copie de ses réglages (users/<uid>/mac/*).
 
 import { getApps, initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
@@ -29,10 +29,11 @@ export type CloudState = {
   lines: Docs;
   invoiced: Docs;
   products: Docs;
+  quotes: Docs;
   updatedAt: number | null;
 };
 
-let state: CloudState = { status: "loading", email: "", error: "", pools: {}, lines: {}, invoiced: {}, products: {}, updatedAt: null };
+let state: CloudState = { status: "loading", email: "", error: "", pools: {}, lines: {}, invoiced: {}, products: {}, quotes: {}, updatedAt: null };
 let currentUid: string | null = null;
 const listeners = new Set<() => void>();
 const emit = (patch: Partial<CloudState>) => {
@@ -77,7 +78,7 @@ const stop = () => {
 const watch = (uid: string) => {
   stop();
   const ready = new Set<string>();
-  const sub = (name: "pools" | "lines" | "invoiced" | "products", ref: any) =>
+  const sub = (name: "pools" | "lines" | "invoiced" | "products" | "quotes", ref: any) =>
     onSnapshot(
       ref,
       (snap: any) => {
@@ -86,7 +87,7 @@ const watch = (uid: string) => {
           map[d.id] = { id: d.id, ...dec(d.data()) };
         });
         ready.add(name);
-        emit({ [name]: map, updatedAt: Date.now(), error: "", status: ready.size === 4 ? "ready" : "connecting" } as Partial<CloudState>);
+        emit({ [name]: map, updatedAt: Date.now(), error: "", status: ready.size === 5 ? "ready" : "connecting" } as Partial<CloudState>);
       },
       (err: any) => emit({ status: "error", error: frError(err) }),
     );
@@ -96,6 +97,7 @@ const watch = (uid: string) => {
     sub("lines", query(collection(db, "users", uid, "lines"), where("month", ">=", from))),
     sub("invoiced", collection(db, "users", uid, "invoiced")),
     sub("products", collection(db, "users", uid, "products")),
+    sub("quotes", collection(db, "users", uid, "quotes")),
   ];
 };
 
@@ -106,7 +108,7 @@ onAuthStateChanged(auth, (user) => {
     watch(user.uid);
   } else {
     stop();
-    emit({ status: "signedout", email: "", pools: {}, lines: {}, invoiced: {}, products: {}, updatedAt: null });
+    emit({ status: "signedout", email: "", pools: {}, lines: {}, invoiced: {}, products: {}, quotes: {}, updatedAt: null });
   }
 });
 
@@ -284,3 +286,15 @@ export const deleteProduct = (id: string) => deleteDoc(userDoc("products", id));
 /** Marque « facturé » pour un client et un mois (visible sur l'iPhone, onglet Facturation) */
 export const setInvoiced = (clientKey: string, month: string, on = true) =>
   on ? setDoc(userDoc("invoiced", `${clientKey}_${month}`), { at: new Date().toISOString(), from: "mac" }) : deleteDoc(userDoc("invoiced", `${clientKey}_${month}`));
+
+// ---------- Copie des réglages du Mac pour l'iPhone (devis faits sans le Mac) ----------
+/** Écrit un document de users/<uid>/mac/<id> ; renvoie false si non connecté */
+export const putMac = async (id: string, data: Record<string, unknown>) => {
+  if (!currentUid) return false;
+  await setDoc(doc(db, "users", currentUid, "mac", id), clean({ ...data, updatedAt: new Date().toISOString() }));
+  return true;
+};
+/** Devis fait sur l'iPhone : indique qu'il est maintenant dans la base du Mac */
+export const markQuoteImported = (id: string, macId: string) =>
+  setDoc(userDoc("quotes", id), { macId, importedAt: new Date().toISOString() }, { merge: true });
+export const isCloudReady = () => state.status === "ready" && !!currentUid;
