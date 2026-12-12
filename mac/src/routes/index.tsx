@@ -85,7 +85,7 @@ const Index = () => {
                   hoverable
                   onClick={() => openOrganization(organization.id)}
                   style={{
-                    borderColor: isLast ? token.colorPrimary : undefined,
+                    boxShadow: isLast ? `inset 0 0 0 2px ${token.colorPrimary}` : undefined,
                     height: "100%",
                   }}
                 >

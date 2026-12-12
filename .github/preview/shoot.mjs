@@ -1,0 +1,41 @@
+// Aperçu visuel de Tournée Mac : l'interface web est servie sans Tauri, les commandes Rust sont simulées.
+import { chromium } from "playwright-core";
+const BASE = "http://localhost:4173";
+const now = new Date();
+const iso = (d) => d.toISOString().slice(0, 10);
+const day = (n) => iso(new Date(now.getTime() + n * 864e5));
+const ORG = { id: "o1", name: "Aqua Prestige Saint-Tropez", email: "contact@aquaprestigesttropez.com", address: "Golfe de Saint-Tropez", currency: "EUR", country: "FR", document_texts: null, pdf_appearance: null, logo: null, minimum_fraction_digits: 2, invoice_prefix: "F" };
+const INV = [
+  ["F-2026-041", "Villa Les Pins", -3, 46500, "sent"], ["F-2026-040", "M. Gregory", -8, 31000, "paid"],
+  ["F-2026-039", "Résidence Azur", -15, 128000, "overdue"], ["F-2026-038", "Mme Laurent", -20, 21500, "draft"],
+  ["F-2026-037", "Domaine du Cap", -32, 89000, "paid"],
+].map(([number, clientName, d, total, state], i) => ({ id: "i" + i, number, clientName, date: day(d), dueDate: day(d + 30), total, subTotal: total, taxTotal: 0, state, currency: "EUR", kind: "invoice", organizationId: "o1" }));
+const CLIENTS = ["Villa Les Pins", "M. Gregory", "Résidence Azur", "Mme Laurent", "Domaine du Cap"].map((name, i) => ({ id: "c" + i, name, email: "client" + i + "@exemple.fr", phone: "06 12 34 56 7" + i, address: "Gassin", vatNumber: "", website: "", emails: [] }));
+const init = `(() => {
+  const D = { get_organizations: [${JSON.stringify(ORG)}], get_organization: ${JSON.stringify(ORG)}, get_invoices: ${JSON.stringify(INV)}, get_clients: ${JSON.stringify(CLIENTS)}, get_tax_rates: [], get_services: [], get_projects: [], get_tags: [], get_time_entries: [] };
+  let n = 1;
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (cmd, args) => { if (cmd in D) return JSON.parse(JSON.stringify(D[cmd])); if (cmd === 'plugin:app|version') return '2.0.0'; if (cmd.startsWith('get_')) return cmd.endsWith('s') ? [] : null; return null; },
+    transformCallback: () => n++, unregisterCallback: () => {}, convertFileSrc: (p) => p,
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
+  };
+  try { localStorage.setItem('organizationId', JSON.stringify('o1')); localStorage.setItem('locale', JSON.stringify('fr')); } catch {}
+})();`;
+const PAGES = [["start", "/"], ["factures", "/invoices"], ["devis", "/quotes"], ["clients", "/clients"], ["produits", "/products"], ["ca", "/revenue"], ["reglages-entreprise", "/settings/organization"], ["reglages-facture", "/settings/invoice"], ["nouvelle-facture", "/invoices/new"]];
+const b = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome" });
+for (const scheme of ["light", "dark"]) {
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1, colorScheme: scheme });
+  await ctx.addInitScript(init);
+  const pg = await ctx.newPage();
+  const errs = [];
+  pg.on("pageerror", (e) => errs.push(String(e).slice(0, 300)));
+  for (const [name, path] of PAGES) {
+    if (scheme === "dark" && !["factures", "produits", "nouvelle-facture"].includes(name)) continue;
+    await pg.goto(BASE + path, { waitUntil: "networkidle" }).catch(() => {});
+    await pg.waitForTimeout(1800);
+    await pg.screenshot({ path: `shots/${scheme}-${name}.png` });
+  }
+  console.log(scheme, "erreurs JS :", errs.length ? errs.join("\n") : "aucune");
+  await ctx.close();
+}
+await b.close();

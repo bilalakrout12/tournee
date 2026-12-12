@@ -1,4 +1,9 @@
+import "@fontsource/onest/400.css";
+import "@fontsource/onest/500.css";
+import "@fontsource/onest/600.css";
+import "@fontsource/onest/700.css";
 import "src/styles/base.scss";
+import { tourneeTheme, useSystemDark } from "src/utils/theme";
 
 // Import devtools styles for development
 if (import.meta.env.DEV && import.meta.env.VITE_JOTAI_DEVTOOLS_ENABLED === "true") {
@@ -156,6 +161,9 @@ const AppContent = () => {
     }
   }, [organizationId, navigate, location.pathname]);
 
+  const dark = useSystemDark();
+  const appTheme = useMemo(() => tourneeTheme(dark), [dark]);
+
   // Show loading spinner briefly to prevent CSS flicker
   if (isInitialLoading) {
     return <Loading />;
@@ -164,11 +172,7 @@ const AppContent = () => {
   return (
     <ConfigProvider
       locale={antdLocale}
-      theme={{
-        token: {
-          borderRadius: 2,
-        },
-      }}
+      theme={appTheme}
     >
       {import.meta.env.DEV && import.meta.env.VITE_JOTAI_DEVTOOLS_ENABLED === "true" && (
         <Suspense fallback={null}>

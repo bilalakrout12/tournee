@@ -17,6 +17,8 @@
         "height": 820,
         "resizable": true,
         "title": "Tournée",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
         "width": 1280,
         "minWidth": 1100,
         "minHeight": 640

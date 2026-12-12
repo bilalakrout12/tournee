@@ -1,3 +1,164 @@
+// Design commun avec Tournée iPhone : mêmes couleurs, même police, mêmes rayons.
+:root {
+  --bg: #ffffff; --surface: #f4f5f7; --surface-2: #eceef1; --fill: rgba(23, 25, 28, 0.06);
+  --line: #e8eaed; --fg: #17191c; --muted: #62666d; --faint: #a2a6ad;
+  --accent: #17191c; --accent-fg: #ffffff; --ok: #1e7a45; --warn: #9a5300; --bad: #c62828;
+  --ok-soft: #e5f3ea; --warn-soft: #fff1dc; --bad-soft: #fdecec;
+  --side-w: 236px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000; --surface: #141517; --surface-2: #1d1f22; --fill: rgba(255, 255, 255, 0.08);
+    --line: #222427; --fg: #f2f3f5; --muted: #9da1a8; --faint: #5e626a;
+    --accent: #f2f3f5; --accent-fg: #000000; --ok: #5bd08a; --warn: #f2a541; --bad: #ff6b6b;
+    --ok-soft: rgba(91, 208, 138, 0.14); --warn-soft: rgba(242, 165, 65, 0.15); --bad-soft: rgba(255, 107, 107, 0.15);
+    color-scheme: dark;
+  }
+}
+
+html,
 body {
   margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Onest", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.011em;
+}
+::selection { background: var(--fg); color: var(--bg); }
+
+// ---------- Coque : barre latérale + contenu ----------
+.t-shell { min-height: 100vh; background: var(--bg); }
+.t-side {
+  position: fixed; inset: 0 auto 0 0; width: var(--side-w);
+  background: var(--surface); border-right: 0.5px solid var(--line);
+  display: flex; flex-direction: column; z-index: 20;
+  padding-top: 30px; // place des feux tricolores macOS
+  -webkit-user-select: none; user-select: none;
+}
+.t-brand {
+  display: flex; align-items: center; gap: 10px; padding: 8px 20px 18px;
+  color: var(--fg) !important; text-decoration: none;
+  span { font-size: 22px; font-weight: 700; letter-spacing: -0.026em; }
+}
+.t-nav { flex: 1; overflow: auto; padding-bottom: 12px; }
+.t-nav .ant-menu { border-inline-end: 0 !important; background: transparent; }
+.t-nav .ant-menu-item-group-title { padding: 16px 22px 6px !important; font-weight: 600; text-transform: none; }
+.t-nav .ant-menu-item,
+.t-nav .ant-menu-submenu-title { font-weight: 500; }
+.t-nav .ant-menu-item-selected { font-weight: 600; box-shadow: 0 0.5px 0 var(--line), 0 1px 2px rgba(10, 12, 14, 0.06); }
+.t-nav .ant-menu-item .t-ico,
+.t-nav .ant-menu-submenu-title .t-ico { width: 20px; height: 20px; flex: none; }
+.t-nav .ant-menu-item .t-ico + span,
+.t-nav .ant-menu-submenu-title .t-ico + span { margin-inline-start: 10px; }
+.t-side-foot { padding: 12px 14px 16px; border-top: 0.5px solid var(--line); display: grid; gap: 8px; }
+.t-side-foot .ant-select { width: 100%; }
+
+.t-main { margin-left: var(--side-w); min-height: 100vh; min-width: 0; }
+.t-top {
+  position: sticky; top: 0; z-index: 10; height: 52px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+  padding: 0 28px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 0.5px solid var(--line);
+  -webkit-app-region: drag;
+  > * { -webkit-app-region: no-drag; }
+}
+.t-content { max-width: 1280px; margin: 0 auto; padding: 26px 32px 64px; }
+
+// Pastille de synchronisation, comme sur l'iPhone
+.t-sync {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
+  color: var(--muted); background: var(--fill); padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  &::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  &.ok::before { background: var(--ok); }
+  &.bad::before { background: var(--bad); }
+  &.off::before { background: var(--faint); }
+}
+
+// ---------- Titres de page : grands, gras, sans icône ----------
+.t-content > .ant-row:first-child,
+.t-content > div > .ant-row:first-child { margin-bottom: 18px; align-items: center; }
+.t-content h1.ant-typography,
+.t-content h2.ant-typography,
+.t-content h3.ant-typography {
+  font-size: 30px !important; font-weight: 700 !important; letter-spacing: -0.028em; line-height: 1.15;
+  > .anticon:first-child { display: none; }
+}
+.t-content h4.ant-typography { font-size: 20px !important; font-weight: 700 !important; letter-spacing: -0.02em; }
+.t-content h5.ant-typography { font-size: 17px !important; font-weight: 600 !important; }
+.ant-typography,
+.ant-card-head-title { text-wrap: balance; }
+
+// ---------- Cartes : panneaux gris sans bordure ----------
+.ant-card { border: 0 !important; }
+.ant-card .ant-card-head { border-bottom: 0; min-height: 52px; font-weight: 700; letter-spacing: -0.02em; }
+.ant-card .ant-card-body { padding-top: 6px; }
+.ant-card-small > .ant-card-body { padding-top: 4px; }
+.ant-card .ant-input,
+.ant-card .ant-input-affix-wrapper,
+.ant-card .ant-select-selector,
+.ant-card .ant-input-number,
+.ant-card .ant-picker { background: var(--bg) !important; }
+.ant-statistic-title { font-weight: 500; }
+.ant-statistic-content { font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+// ---------- Tableaux : lignes fines, en-têtes discrets ----------
+.ant-table { background: transparent !important; }
+.ant-table-thead > tr > th {
+  font-size: 12px; font-weight: 600 !important; text-transform: uppercase; letter-spacing: 0.02em;
+  border-bottom: 0.5px solid var(--line) !important;
+}
+.ant-table-tbody > tr > td { border-bottom: 0.5px solid var(--line) !important; font-variant-numeric: tabular-nums; }
+.ant-table-tbody > tr > td a { color: var(--fg); font-weight: 600; }
+.ant-table-cell-row-hover { background: var(--surface) !important; }
+
+// ---------- Boutons : pilules comme sur l'iPhone ----------
+.ant-btn { letter-spacing: -0.01em; }
+.ant-btn-sm { border-radius: 999px !important; }
+.ant-btn-variant-solid { box-shadow: none !important; }
+.ant-btn-variant-link { color: var(--fg); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+// ---------- Champs ----------
+.ant-input,
+.ant-input-affix-wrapper,
+.ant-select-selector,
+.ant-picker,
+.ant-input-number { box-shadow: none !important; }
+.ant-input:focus,
+.ant-input-affix-wrapper-focused,
+.ant-select-focused .ant-select-selector,
+.ant-picker-focused,
+.ant-input-number-focused { border-color: var(--fg) !important; }
+.ant-form-item-label > label { font-weight: 500; color: var(--muted); }
+.ant-form-vertical .ant-form-item-label { padding-bottom: 4px; }
+
+// ---------- Étiquettes d'état : pastilles douces ----------
+.ant-tag { border: 0 !important; border-radius: 999px; font-weight: 600; padding-inline: 10px; }
+.ant-tag-success, .ant-tag-green { background: var(--ok-soft) !important; color: var(--ok) !important; }
+.ant-tag-warning, .ant-tag-orange, .ant-tag-gold { background: var(--warn-soft) !important; color: var(--warn) !important; }
+.ant-tag-error, .ant-tag-red, .ant-tag-volcano { background: var(--bad-soft) !important; color: var(--bad) !important; }
+
+// ---------- Fenêtres, menus, alertes ----------
+.ant-modal .ant-modal-content { padding: 24px; }
+.ant-modal .ant-modal-title { font-weight: 700; letter-spacing: -0.02em; }
+.ant-dropdown .ant-dropdown-menu { padding: 6px; }
+.ant-alert { border: 0; border-radius: 12px; }
+.ant-alert-error { background: var(--bad-soft); }
+.ant-alert-warning { background: var(--warn-soft); }
+.ant-alert-success { background: var(--ok-soft); }
+.ant-alert-info { background: var(--surface); }
+.ant-divider { border-color: var(--line) !important; }
+.ant-list-split .ant-list-item { border-block-end-color: var(--line); }
+.ant-empty-description { color: var(--muted); }
+.ant-spin-dot-item { background: var(--fg) !important; }
+
+// Barre d'actions de l'éditeur de facture (collée en bas)
+#footer .ant-layout-footer {
+  background: color-mix(in srgb, var(--bg) 86%, transparent) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  border-top: 0.5px solid var(--line); padding-inline: 32px !important;
 }

@@ -1,372 +1,184 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router";
-import { Button, Divider, Layout, Menu, Select, Space, Row, Col, message, theme } from "antd";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import {
-  MenuFoldOutlined,
-  MenuUnfoldOutlined,
-  FileTextOutlined,
-  TeamOutlined,
-  SettingOutlined,
-  BankOutlined,
-  FileOutlined,
-  CalculatorOutlined,
-  PlusOutlined,
-  DatabaseOutlined,
-  BarChartOutlined,
-  ProjectOutlined,
-  ExperimentOutlined,
-  FileProtectOutlined,
-  AppstoreOutlined,
-  BgColorsOutlined,
-  MessageOutlined,
-} from "@ant-design/icons";
+import { Divider, Menu, Select, message } from "antd";
+import { useAtomValue, useSetAtom } from "jotai";
+import { PlusOutlined } from "@ant-design/icons";
 import { Trans } from "@lingui/react/macro";
-import { useLingui } from "@lingui/react";
-import { match } from "path-to-regexp";
-import compact from "lodash/compact";
 import isEmpty from "lodash/isEmpty";
-import join from "lodash/join";
 import map from "lodash/map";
-import take from "lodash/take";
-import toUpper from "lodash/toUpper";
 
-import { siderAtom, localeAtom } from "src/atoms/generic";
 import { organizationsAtom, organizationIdAtom, organizationAtom } from "src/atoms/organization";
 import BrandMark from "src/components/brand-mark";
 import { APP_NAME } from "src/utils/brand";
-import { dynamicActivate, locales } from "src/utils/lingui";
+import { getCloud, subscribeCloud } from "src/utils/cloud";
 
-const { Content, Header, Sider } = Layout;
 const { Option } = Select;
 
+// Icônes au trait, dessinées comme celles de la barre d'onglets de l'iPhone
+const Ico = ({ children }: { children: ReactNode }) => (
+  <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {children}
+  </svg>
+);
+const I = {
+  invoice: <Ico><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></Ico>,
+  quote: <Ico><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h4" /></Ico>,
+  revenue: <Ico><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></Ico>,
+  clients: <Ico><circle cx="9" cy="8" r="3.2" /><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5" /><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14c1.7.6 2.7 2.3 3 5" /></Ico>,
+  products: <Ico><path d="M3 4h2.5l2.2 11h10.6l2-8H7" /><circle cx="9.5" cy="19.5" r="1.3" /><circle cx="17" cy="19.5" r="1.3" /></Ico>,
+  projects: <Ico><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></Ico>,
+  settings: <Ico><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></Ico>,
+};
+
+const useCloudStatus = () => {
+  const [s, setS] = useState(getCloud());
+  useEffect(() => subscribeCloud(() => setS({ ...getCloud() })), []);
+  return s;
+};
+
 export default function BaseLayout() {
-  const { i18n } = useLingui();
   const location = useLocation();
   const navigate = useNavigate();
-
   const [, contextHolder] = message.useMessage();
-  const {
-    token: { colorBgContainer, borderRadiusLG },
-  } = theme.useToken();
 
-  // Organizations
   const organizations = useAtomValue(organizationsAtom);
-
-  // Organization
   const organizationId = useAtomValue(organizationIdAtom);
   const setOrganizationId = useSetAtom(organizationIdAtom);
   const organization = useAtomValue(organizationAtom);
+  const cloud = useCloudStatus();
 
-  // Locale
-  const setLocale = useSetAtom(localeAtom);
-
-  // Sider
-  const [siderCollapsed, setSiderCollapsed] = useAtom(siderAtom);
-
-  // Version perso : pas de mise à jour automatique (elle écraserait les modifications)
-
-  // If no organizationId is set, redirect to index page
   if (!organizationId) {
     navigate("/");
     return null;
   }
-
-  // If organizationId exists but organization is null (not found), clear the invalid ID and redirect
   if (organizationId && organization === null) {
     setOrganizationId(null);
     navigate("/");
     return null;
   }
-
-  // Active menu item detection
-  let openKeys: string[] = [];
-  let selectedKeys: string[] = [];
-  const matchFn = match(`/*path`, { decode: decodeURIComponent });
-  const matchResult = matchFn(location.pathname);
-  if (matchResult && matchResult.params.path) {
-    const pathString = Array.isArray(matchResult.params.path)
-      ? matchResult.params.path.join("/")
-      : matchResult.params.path;
-    const pathArray = pathString.split("/");
-    openKeys = pathArray[0] === "settings" ? ["settings"] : [];
-    selectedKeys = [join(take(compact(pathArray), 2), ".")];
-  }
-
   if (!organization) {
-    return (
-      <div
-        style={{ display: "flex", justifyContent: "center", alignItems: "center", height: "100vh" }}
-      >
-        Loading...
-      </div>
-    );
+    return <div style={{ display: "grid", placeItems: "center", height: "100vh", color: "var(--muted)" }}>Chargement…</div>;
   }
+
+  // Élément actif : « invoices », « settings.invoice »…
+  const parts = location.pathname.split("/").filter(Boolean);
+  const selected = parts[0] === "settings" ? `settings.${parts[1] || ""}` : parts[0] || "invoices";
+
+  const sync =
+    cloud.status === "ready"
+      ? { cls: "ok", label: "iPhone connecté" }
+      : cloud.status === "error"
+        ? { cls: "bad", label: "Liaison interrompue" }
+        : cloud.status === "signedout"
+          ? { cls: "off", label: "iPhone non relié" }
+          : { cls: "", label: "Connexion…" };
+
+  const item = (key: string, to: string, icon: ReactNode | null, label: ReactNode) => ({
+    key,
+    icon,
+    label: <Link to={to}>{label}</Link>,
+  });
 
   return (
-    <Layout hasSider style={{ minHeight: "100vh", width: "100%" }}>
-      <Sider
-        trigger={null}
-        collapsible
-        collapsed={siderCollapsed}
-        style={{ overflow: "auto", height: "100vh", position: "fixed", left: 0, top: 0, bottom: 0 }}
-      >
-        <div className="logo" style={{ height: 28, margin: "18px 16px", textAlign: "center" }}>
-          {/* Le logo ramène à l'écran de choix de l'entreprise */}
-          <Link to="/" title="Changer d'entreprise" style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-            <BrandMark size={28} />
-            {!siderCollapsed && (
-              <span
-                style={{
-                  color: "#F4F1EA",
-                  fontSize: 20,
-                  fontWeight: 600,
-                  letterSpacing: 0.5,
-                  lineHeight: "28px",
-                }}
-              >
-                {APP_NAME.toLowerCase()}
-              </span>
-            )}
-          </Link>
-        </div>
-        <Menu
-          theme="dark"
-          mode="inline"
-          defaultOpenKeys={openKeys}
-          defaultSelectedKeys={selectedKeys}
-          items={[
-            {
-              icon: <FileTextOutlined />,
-              label: (
-                <Link to="/invoices">
-                  <Trans>Invoices</Trans>
-                </Link>
-              ),
-              key: "invoices",
-            },
-            {
-              icon: <FileProtectOutlined />,
-              label: <Link to="/quotes">Devis</Link>,
-              key: "quotes",
-            },
-            {
-              icon: <TeamOutlined />,
-              label: (
-                <Link to="/clients">
-                  <Trans>Clients</Trans>
-                </Link>
-              ),
-              key: "clients",
-            },
-            {
-              icon: <ExperimentOutlined />,
-              label: <Link to="/products">Produits</Link>,
-              key: "products",
-            },
-            {
-              icon: <ProjectOutlined />,
-              label: (
-                <Link to="/projects">
-                  <Trans>Projects</Trans>
-                </Link>
-              ),
-              key: "projects",
-            },
-            {
-              icon: <BarChartOutlined />,
-              label: <Link to="/revenue">Chiffre d'affaires</Link>,
-              key: "revenue",
-            },
-            {
-              icon: <SettingOutlined />,
-              label: <Trans>Settings</Trans>,
-              key: "settings",
-              children: [
-                {
-                  icon: <BankOutlined />,
-                  label: (
-                    <Link to="/settings/organization">
-                      <Trans>Organization</Trans>
-                    </Link>
-                  ),
-                  key: "settings.organization",
-                },
-                {
-                  icon: <FileOutlined />,
-                  label: (
-                    <Link to="/settings/invoice">
-                      <Trans>Invoice</Trans>
-                    </Link>
-                  ),
-                  key: "settings.invoice",
-                },
-                {
-                  icon: <AppstoreOutlined />,
-                  label: <Link to="/settings/services">Prestations</Link>,
-                  key: "settings.services",
-                },
-                {
-                  icon: <BgColorsOutlined />,
-                  label: <Link to="/settings/appearance">Apparence</Link>,
-                  key: "settings.appearance",
-                },
-                {
-                  icon: <FileTextOutlined />,
-                  label: <Link to="/settings/documents">Textes des documents</Link>,
-                  key: "settings.documents",
-                },
-                {
-                  icon: <MessageOutlined />,
-                  label: <Link to="/settings/messages">Messages d'envoi</Link>,
-                  key: "settings.messages",
-                },
-                {
-                  icon: <CalculatorOutlined />,
-                  label: (
-                    <Link to="/settings/tax-rates">
-                      <Trans>Tax rates</Trans>
-                    </Link>
-                  ),
-                  key: "settings.tax-rates",
-                },
-                {
-                  icon: <DatabaseOutlined />,
-                  label: (
-                    <Link to="/settings/backup">
-                      <Trans>Backup</Trans>
-                    </Link>
-                  ),
-                  key: "settings.backup",
-                },
-              ],
-            },
-          ]}
-        />
-      </Sider>
-      <Layout
-        style={{ width: "100%", marginLeft: siderCollapsed ? 80 : 200, transition: "all 0.2s" }}
-      >
-        <Header
-          style={{
-            position: "sticky",
-            top: 0,
-            zIndex: 1,
-            padding: 0,
-            background: colorBgContainer,
-            borderTop: "1px solid #f0f0f0",
-          }}
-        >
-          <Row>
-            <Col flex="auto">
-              <Button
-                type="text"
-                icon={siderCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                onClick={() => setSiderCollapsed(!siderCollapsed)}
-                style={{
-                  fontSize: "16px",
-                  width: 64,
-                  height: 64,
-                }}
-              />
-            </Col>
-            <Col>
-              <Space>
-                {!isEmpty(organizations) && (
-                  <Select
-                    showSearch={organizations.length > 5 ? true : false}
-                    filterOption={(input, option) => {
-                      if (!option) return false;
-                      // Get the organization name from the option
-                      const organizations = option as any;
-                      const orgName = organizations?.children;
-                      return orgName
-                        ? String(orgName).toLowerCase().includes(input.toLowerCase())
-                        : false;
-                    }}
-                    style={{ width: 200 }}
-                    defaultValue={organization.id}
-                    onSelect={(value) => {
-                      setOrganizationId(value);
-                      window.location.reload();
-                    }}
-                    popupRender={(menu) => (
-                      <>
-                        {menu}
-                        <Divider style={{ margin: "8px 0" }} />
-                        <Menu
-                          onClick={() => navigate("/organizations/new")}
-                          items={[
-                            {
-                              key: "new-org",
-                              icon: <PlusOutlined />,
-                              label: <Trans>New organization</Trans>,
-                              style: { height: 32, lineHeight: "32px" },
-                            },
-                          ]}
-                        />
-                      </>
-                    )}
-                  >
-                    {map(organizations, (organization: any) => (
-                      <Option key={organization.id} value={organization.id}>
-                        {organization.name}
-                      </Option>
-                    ))}
-                  </Select>
-                )}
-                <Select
-                  variant="borderless"
-                  style={{ marginRight: 24 }}
-                  popupMatchSelectWidth={false}
-                  onSelect={(value) => {
-                    setLocale(value);
-                    dynamicActivate(value);
-                  }}
-                  value={i18n.locale}
-                  optionLabelProp="label"
-                >
-                  {map(locales, (locale) => {
-                    const languageMap: Record<string, string> = {
-                      en: "🇺🇸 English (US)",
-                      "en-GB": "🇬🇧 English (UK)",
-                      de: "🇩🇪 German",
-                      et: "🇪🇪 Estonian",
-                      fi: "🇫🇮 Finnish",
-                      fr: "🇫🇷 French",
-                      el: "🇬🇷 Greek",
-                      nl: "🇳🇱 Dutch",
-                      pt: "🇵🇹 Portuguese",
-                      sv: "🇸🇪 Swedish",
-                      uk: "🇺🇦 Ukrainian",
-                    };
-                    const languageText = languageMap[locale] || toUpper(locale);
-                    const flagOnly = languageText.split(" ")[0];
-                    return (
-                      <Option value={locale} key={locale} label={flagOnly}>
-                        {languageText}
-                      </Option>
-                    );
-                  })}
-                </Select>
-              </Space>
-            </Col>
-          </Row>
-        </Header>
-        <Content
-          style={{
-            margin: "24px 16px",
-            padding: 24,
-            minHeight: 280,
-            background: colorBgContainer,
-            borderRadius: borderRadiusLG,
-          }}
-        >
+    <div className="t-shell">
+      <aside className="t-side" data-tauri-drag-region>
+        <Link to="/" className="t-brand" title="Changer d'entreprise">
+          <BrandMark size={30} />
+          <span>{APP_NAME}</span>
+        </Link>
+        <nav className="t-nav">
+          <Menu
+            mode="inline"
+            selectedKeys={[selected]}
+            defaultOpenKeys={parts[0] === "settings" ? ["settings"] : []}
+            items={[
+              {
+                type: "group",
+                key: "g-fact",
+                label: "Facturation",
+                children: [
+                  item("invoices", "/invoices", I.invoice, <Trans>Invoices</Trans>),
+                  item("quotes", "/quotes", I.quote, "Devis"),
+                  item("revenue", "/revenue", I.revenue, "Chiffre d'affaires"),
+                ],
+              },
+              {
+                type: "group",
+                key: "g-tour",
+                label: "Tournée",
+                children: [
+                  item("clients", "/clients", I.clients, <Trans>Clients</Trans>),
+                  item("products", "/products", I.products, "Produits"),
+                  item("projects", "/projects", I.projects, <Trans>Projects</Trans>),
+                ],
+              },
+              {
+                type: "group",
+                key: "g-set",
+                label: "Réglages",
+                children: [
+                  {
+                    key: "settings",
+                    icon: I.settings,
+                    label: "Réglages",
+                    children: [
+                      item("settings.organization", "/settings/organization", null, "Entreprise"),
+                      item("settings.invoice", "/settings/invoice", null, "Facture"),
+                      item("settings.services", "/settings/services", null, "Prestations"),
+                      item("settings.appearance", "/settings/appearance", null, "Apparence du PDF"),
+                      item("settings.documents", "/settings/documents", null, "Textes des documents"),
+                      item("settings.messages", "/settings/messages", null, "Messages d'envoi"),
+                      item("settings.tax-rates", "/settings/tax-rates", null, "Taux de TVA"),
+                      item("settings.backup", "/settings/backup", null, "Sauvegarde"),
+                    ],
+                  },
+                ],
+              },
+            ]}
+          />
+        </nav>
+        {!isEmpty(organizations) && (
+          <div className="t-side-foot">
+            <Select
+              value={organization.id}
+              popupMatchSelectWidth={false}
+              onSelect={(value) => {
+                setOrganizationId(value);
+                window.location.reload();
+              }}
+              popupRender={(menu) => (
+                <>
+                  {menu}
+                  <Divider style={{ margin: "6px 0" }} />
+                  <Menu
+                    selectable={false}
+                    onClick={() => navigate("/organizations/new")}
+                    items={[{ key: "new-org", icon: <PlusOutlined />, label: <Trans>New organization</Trans> }]}
+                  />
+                </>
+              )}
+            >
+              {map(organizations, (o: any) => (
+                <Option key={o.id} value={o.id}>
+                  {o.name}
+                </Option>
+              ))}
+            </Select>
+          </div>
+        )}
+      </aside>
+      <div className="t-main">
+        <header className="t-top" data-tauri-drag-region>
+          <span className={`t-sync ${sync.cls}`} title={cloud.email || undefined}>
+            {sync.label}
+          </span>
+        </header>
+        <main className="t-content">
           <Outlet />
-          {/*<SignOut />*/}
-        </Content>
+        </main>
         <div id="footer" />
-      </Layout>
+      </div>
       {contextHolder}
-    </Layout>
+    </div>
   );
 }

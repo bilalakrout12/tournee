@@ -1,0 +1,33 @@
+name: Aperçu Tournée Mac
+on:
+  push:
+    branches: [main]
+    paths: ["mac/**", ".github/preview/**", ".github/workflows/mac-preview.yml"]
+  workflow_dispatch:
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm exec vite build
+      - name: Captures
+        run: |
+          (pnpm exec vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &)
+          sleep 4
+          mkdir -p ../.github/preview/run && cd ../.github/preview/run
+          npm init -y > /dev/null && npm i playwright-core@1.48.2 > /dev/null
+          cp ../shoot.mjs . && mkdir -p shots && node shoot.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apercu-mac
+          path: .github/preview/run/shots

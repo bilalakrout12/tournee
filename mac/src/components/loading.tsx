@@ -7,7 +7,7 @@ const Loading: React.FC = () => (
     style={{
       width: "100%",
       height: "100vh",
-      backgroundColor: "#ffffff",
+      backgroundColor: "var(--bg)",
       display: "flex",
       justifyContent: "center",
       alignItems: "center",
