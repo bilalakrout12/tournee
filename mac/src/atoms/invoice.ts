@@ -299,7 +299,7 @@ export const duplicateInvoiceAtom = atom(null, async (get, set, invoiceId: strin
 // "prestation" au prix par passage, quantité 0 (les jours de passage se cochent
 // ensuite avec le calendrier).
 const quoteLineItems = (quote: any, lineItems: any[]) => {
-  const details = parseQuoteDetails(quote.quoteDetails);
+  const details = maintenanceDetails(quote.quoteDetails);
   if (!details) {
     return (lineItems || []).map((item: any) => ({
       ...omit(item, ["id", "invoiceId", "createdAt", "position"]),
@@ -318,6 +318,12 @@ const quoteLineItems = (quote: any, lineItems: any[]) => {
     },
   ];
 };
+
+// Devis de travaux (mode « works ») : on reprend ses lignes telles quelles
+function maintenanceDetails(raw: unknown) {
+  const d = parseQuoteDetails(raw);
+  return d && (d as any).mode === "works" ? null : d;
+}
 
 // Transforme un devis accepté en facture (mêmes lignes, nouveau numéro de facture)
 export const convertQuoteToInvoiceAtom = atom(null, async (get, set, quoteId: string) => {
@@ -340,7 +346,7 @@ export const convertQuoteToInvoiceAtom = atom(null, async (get, set, quoteId: st
 
     const today = dayjs();
     const dueDays = organization?.due_days || 0;
-    const details = parseQuoteDetails(quote.quoteDetails);
+    const details = maintenanceDetails(quote.quoteDetails);
     const invoiceData = {
       id: nanoid(),
       organizationId: get(organizationIdAtom),

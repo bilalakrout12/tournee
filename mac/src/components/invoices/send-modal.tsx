@@ -26,8 +26,11 @@ type Props = {
 const templateValues = (invoice: any, client: any, organization: any, locale: string) => {
   const lineItems: any[] = invoice?.lineItems || [];
   const allDates = lineItems.flatMap((item) => parseServiceDates(item.serviceDates));
-  const quoteDetails = invoice?.kind === "quote" ? parseQuoteDetails(invoice?.quoteDetails) : null;
-  const firstDescription = (quoteDetails?.title || lineItems[0]?.description || "")
+  const quoteDetails =
+    invoice?.kind === "quote" && (parseQuoteDetails(invoice?.quoteDetails) as any)?.mode !== "works"
+      ? parseQuoteDetails(invoice?.quoteDetails)
+      : null;
+  const firstDescription = (quoteDetails?.title || invoice?.subject || lineItems[0]?.description || "")
     .split("\n")[0]
     .split(PASSAGES_SEPARATOR)[0]
     .replace(/\s*:\s*$/, "")

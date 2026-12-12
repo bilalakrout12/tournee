@@ -1045,7 +1045,7 @@ function merge(a, b) {
 /* ---------- État ---------- */
 const T0 = today();
 const STOPS_FROM = L.addDays(T0, -120), VISITS_FROM = L.addDays(T0, -365), LINES_FROM = L.addMonths(L.ym(T0), -13);
-const S = { ready: false, synced: false, slow: false, error: null, pools: {}, stops: {}, visits: {}, needs: {}, lines: {}, extraLines: {}, products: {}, invoiced: {}, quotes: {}, mac: {}, settingsDoc: null };
+const S = { ready: false, synced: false, slow: false, error: null, pools: {}, stops: {}, visits: {}, needs: {}, lines: {}, extraLines: {}, products: {}, invoiced: {}, quotes: {}, mac: {}, mac_docs: {}, settingsDoc: null };
 const UI = { tab: 'planning', week: L.mondayOf(T0), day: T0, poolId: null, billMonth: L.ym(T0), search: '', openBill: {}, billView: 'lines', quoteFilter: 'open' };
 let db = null, assets = null, downloads = null;
 const settings = () => merge(DEFAULTS, S.settingsDoc || {});
@@ -1106,7 +1106,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.17.1';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1186,7 +1186,7 @@ const LocalDB = (() => {
 const Cloud = (() => {
   const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const K_CFG = 'tournee-cloud-cfg', K_DIRTY = 'tournee-cloud-dirty';
-  const COLS = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced', 'quotes', 'mac'];
+  const COLS = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced', 'quotes', 'mac', 'mac_docs'];
   const st = { phase: 'off', user: null, pending: 0, last: null, error: '' };
   let fb = null, fs = null, au = null, loadP = null, userHook = null;
   const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
@@ -1866,7 +1866,7 @@ async function boot() {
   try { await seedIfEmpty(); } catch { }
   try { await migrate13(); } catch { }
   try { await migrate110(); } catch { }
-  const keys = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced', 'quotes', 'mac'];
+  const keys = ['pools', 'products', 'settings', 'stops', 'visits', 'needs', 'lines', 'invoiced', 'quotes', 'mac', 'mac_docs'];
   const seen = new Set(), confirmed = new Set();
   const timer = setTimeout(() => { if (!S.synced) { S.slow = true; schedule(); } }, 10000);
   const mark = (k, meta) => {
@@ -1886,6 +1886,7 @@ async function boot() {
   col('invoiced', db.collection('invoiced'));
   col('quotes', db.collection('quotes'));
   col('mac', db.collection('mac'));
+  col('mac_docs', db.collection('mac_docs'));
   db.doc('settings/main').onSnapshot(d => { S.settingsDoc = d.exists ? d.data() : null; mark('settings', d.metadata); }, fail);
 }
 
@@ -3817,13 +3818,29 @@ function ensureMonth(m) {
   db.collection('lines').where('month', '==', m).get().then(snap => { snap.docs.forEach(d => { S.extraLines[d.id] = { id: d.id, ...d.data() }; }); schedule(); }).catch(() => { loadedMonths.delete(m); });
 }
 function billSwitch() {
-  const nq = Object.values(S.quotes).filter(q => !q.archived && !q.acceptedAt).length;
+  const nq = [...Object.values(S.quotes), ...macQuotes()].filter(q => !q.archived && !q.acceptedAt).length;
   return `<div class="seg seg3" role="tablist" aria-label="Facturation ou devis"><label><input type="radio" name="billview" data-action="bill-view" value="lines" ${UI.billView !== 'quotes' ? 'checked' : ''}> Facturation</label><label><input type="radio" name="billview" data-action="bill-view" value="quotes" ${UI.billView === 'quotes' ? 'checked' : ''}> Devis${nq ? ` (${nq})` : ''}</label></div>`;
 }
 const qNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const QUOTE_FILTERS = { open: 'En cours', accepted: 'Acceptés', archived: 'Archivés', all: 'Tous' };
+// Devis faits dans Tournée Mac (entretien ou travaux), hors devis venus de l’iPhone (déjà listés)
+const MAC_STATE = { draft: 'Brouillon', sent: 'Envoyé', accepted: 'Accepté', declined: 'Refusé', expired: 'Expiré', void: 'Annulé' };
+function macQuotes() {
+  const org = (S.mac.org || {}).organizationId, fromPhone = new Set(Object.values(S.quotes).map(q => q.macId).filter(Boolean));
+  return Object.values(S.mac_docs).filter(d => d && !d.deleted && d.kind === 'quote' && (!org || !d.organizationId || d.organizationId === org) && !fromPhone.has(d.id) && !String(d.importKey || '').startsWith('iphone:'))
+    .map(d => { const works = /"mode"\s*:\s*"works"/.test(d.quoteDetails || ''); let det = {}; try { det = works ? {} : JSON.parse(d.quoteDetails || '{}') || {}; } catch { } const iso = d.date ? new Date(+d.date).toISOString().slice(0, 10) : ''; const due = d.dueDate ? new Date(+d.dueDate).toISOString().slice(0, 10) : '';
+      return { id: 'mac:' + d.id, mac: d, works, number: d.number, client: { name: d.clientName || '' }, date: iso, validUntil: due, createdAt: d.updatedAt || iso, details: { title: works ? (d.subject || 'Devis de travaux') : det.title || d.subject || '', pricePerPassage: works ? null : det.pricePerPassage }, total: (+d.total || 0) / 100, acceptedAt: d.state === 'accepted' ? iso : null, sentAt: d.state && d.state !== 'draft' ? iso : null, archived: ['declined', 'expired', 'void'].includes(d.state), macState: d.state, macId: d.id }; });
+}
+function openMacQuote(id) {
+  const q = macQuotes().find(x => x.id === id); if (!q) return;
+  const d = q.mac, lines = Array.isArray(d.lineItems) ? d.lineItems : [];
+  openSheet({ title: `Devis ${q.number}`, html: `<div class="result"><span>${esc(normClientName(q.client.name || 'Client').full)}</span><b>${q.works ? eur(q.total) : eur(q.details.pricePerPassage)}</b><small>${q.works ? 'Total · devis de travaux' : 'par passage · ' + esc(q.details.title || '')}</small></div>
+    <p class="hint">${esc(MAC_STATE[d.state] || d.state || '')} · ${shortDate(q.date)}${q.validUntil ? ' · valable jusqu’au ' + shortDate(q.validUntil) : ''}${d.subject ? '<br>' + esc(d.subject) : ''}</p>
+    ${lines.length ? `<section class="card"><div class="qlist">${lines.map(l => (+l.quantity || +l.unitPrice) ? `<div class="qitem" style="cursor:default"><span class="qt"><span>${esc(l.description || '')}</span><span class="muted sm">${nf(+l.quantity || 0, 2)} ${esc(l.unit || '')} × ${eur((+l.unitPrice || 0) / 100)}</span></span><span class="num">${eur((+l.quantity || 0) * (+l.unitPrice || 0) / 100)}</span></div>` : `<div class="qitem" style="cursor:default"><strong>${esc(l.description || '')}</strong></div>`).join('')}</div></section>` : ''}
+    <p class="hint">Devis fait dans Tournée Mac : pour le modifier ou l’envoyer, ouvre-le sur le Mac (ou demande-le à Claude).</p>` });
+}
 function viewQuotes() {
-  const all = Object.values(S.quotes).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const all = [...Object.values(S.quotes), ...macQuotes()].sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
   const f = UI.quoteFilter || 'open', q0 = qNorm(UI.quoteSearch);
   const list = all.filter(q => f === 'all' ? true : f === 'archived' ? q.archived : f === 'accepted' ? q.acceptedAt && !q.archived : !q.archived && !q.acceptedAt);
   const textOf = q => qNorm([q.number, (q.client || {}).name, (q.details || {}).title].join(' '));
@@ -3835,6 +3852,7 @@ function viewQuotes() {
     const st = q.archived ? '<span class="badge">Archivé</span>' : q.acceptedAt ? '<span class="badge ok">Accepté</span>' : q.sentAt ? '<span class="badge ok">Envoyé</span>' : '<span class="badge warn">À envoyer</span>';
     const mac = q.macId ? '<span class="badge">Dans le Mac</span>' : '<span class="badge">En attente du Mac</span>';
     const exp = q.validUntil && q.validUntil < today() && !q.archived && !q.acceptedAt ? ' · <span style="color:var(--bad)">expiré</span>' : q.validUntil ? ` · valable jusqu’au ${shortDate(q.validUntil)}` : '';
+    if (q.mac) return `<button class="qitem" data-action="mac-quote-open" data-id="${esc(q.id)}" data-text="${esc(textOf(q))}" ${q0 && !textOf(q).includes(q0) ? 'hidden' : ''}><span class="qt"><strong>${esc(normClientName(q.client.name || 'Client').full)}</strong><span class="muted sm">${esc(q.number)} · ${shortDate(q.date)} · Tournée Mac</span><span class="muted sm">${esc(q.details.title || '')}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="num"><b>${q.works ? eur(q.total) : eur(q.details.pricePerPassage)}</b>${q.works ? '' : '<small class="muted"> /passage</small>'}</span><span class="badge ${q.acceptedAt || q.sentAt ? 'ok' : 'warn'}">${esc(MAC_STATE[q.macState] || q.macState || '')}</span><span class="badge">${q.works ? 'Travaux' : 'Entretien'}</span></span></button>`;
     return `<button class="qitem" data-action="quote-open" data-id="${esc(q.id)}" data-text="${esc(textOf(q))}" ${q0 && !textOf(q).includes(q0) ? 'hidden' : ''}><span class="qt"><strong>${esc(normClientName((q.client || {}).name || 'Client', (q.client || {}).civility).full)}</strong><span class="muted sm">${esc(q.number)} · ${shortDate(q.date)}${q.from === 'claude' ? ' · via Claude' : ''}${exp}</span><span class="muted sm">${esc((q.details || {}).title || '')}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="num"><b>${eur((q.details || {}).pricePerPassage)}</b><small class="muted"> /passage</small></span>${st}${mac}</span></button>`;
   }).join('')}</div></section>`;
   return h;
@@ -4275,6 +4293,7 @@ const ACTIONS = {
   'bill-view': b => { b.blur(); UI.billView = b.value === 'quotes' ? 'quotes' : 'lines'; render(); },
   'quote-filter': b => { b.blur(); UI.quoteFilter = b.value; render(); },
   'quote-open': b => openQuoteReady(b.dataset.id),
+  'mac-quote-open': b => openMacQuote(b.dataset.id),
   'export-csv': () => exportCsv(),
   'export-ardoise': () => exportArdoise(),
   'edit-settings': b => openSettings(b.dataset.sec),

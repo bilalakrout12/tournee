@@ -10,6 +10,7 @@ import {
   formatPeriod,
   includedItems,
   parseQuoteDetails,
+  quoteModeOf,
   type QuoteDetails,
 } from "src/utils/quote";
 
@@ -193,7 +194,9 @@ const InvoicePDF = ({
   const texts = textsOverride || parseDocumentTexts(organization?.document_texts);
   const styles = makeStyles(appearance);
   const isQuote = invoice.kind === "quote";
-  const quoteDetails: QuoteDetails | null = isQuote ? parseQuoteDetails(invoice.quoteDetails) : null;
+  // Devis de travaux (mode « works ») : tableau de lignes comme une facture
+  const quoteDetails: QuoteDetails | null =
+    isQuote && quoteModeOf(invoice.quoteDetails) === "maintenance" ? parseQuoteDetails(invoice.quoteDetails) : null;
   const lineItems: any[] = invoice.lineItems || [];
   const showTax = lineItems.some((item) => item.taxRate);
 
@@ -393,13 +396,24 @@ const InvoicePDF = ({
             {lineItems.map((lineItem: any, index: number) => {
               const taxRate = taxRates?.find((rate: any) => rate.id === lineItem.taxRate);
               const isLast = index === lineItems.length - 1;
+              // Ligne sans quantité ni prix = titre de lot (« Lot 1 – … »)
+              const heading = !Number(lineItem.quantity) && !Number(lineItem.unitPrice);
+              const num = lineItems.slice(0, index + 1).filter((l: any) => Number(l.quantity) || Number(l.unitPrice)).length;
+              if (heading)
+                return (
+                  <View key={lineItem.id || index} wrap={false} style={[styles.tableRow, ...(isLast ? [styles.tableRowLast] : [])]}>
+                    <Text style={[styles.cell, styles.first, styles.bold, { width: "100%", paddingTop: 10 }]}>
+                      {filled(lineItem.description)}
+                    </Text>
+                  </View>
+                );
               return (
                 <View
                   key={lineItem.id || index}
                   wrap={false}
                   style={[styles.tableRow, ...(isLast ? [styles.tableRowLast] : [])]}
                 >
-                  <Text style={[styles.cell, styles.first, { width: widths.n }]}>{index + 1}</Text>
+                  <Text style={[styles.cell, styles.first, { width: widths.n }]}>{num}</Text>
                   <Text style={[styles.cell, { width: widths.description }]}>
                     {filled(lineItem.description)}
                   </Text>

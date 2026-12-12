@@ -101,6 +101,10 @@ export const parseQuoteDetails = (raw: unknown): QuoteDetails | null => {
   }
 };
 
+/** Sorte de devis : « works » = devis de travaux (lignes détaillées), sinon devis d'entretien */
+export const quoteModeOf = (raw: unknown): "maintenance" | "works" =>
+  (parseQuoteDetails(raw) as any)?.mode === "works" ? "works" : "maintenance";
+
 /** Garde uniquement les lignes de planning remplies */
 export const cleanQuoteDetails = (details: QuoteDetails | null | undefined): QuoteDetails => ({
   serviceId: details?.serviceId || null,

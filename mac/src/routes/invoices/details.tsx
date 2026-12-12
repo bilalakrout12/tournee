@@ -20,6 +20,7 @@ import {
   Spin,
   Typography,
   Tag,
+  Segmented,
 } from "antd";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Trans } from "@lingui/react/macro";
@@ -106,7 +107,7 @@ import {
 import PassagesModal from "src/components/invoices/passages-modal";
 import SendModal from "src/components/invoices/send-modal";
 import QuoteEditor from "src/components/invoices/quote-editor";
-import { cleanQuoteDetails, emptyQuoteDetails, parseQuoteDetails } from "src/utils/quote";
+import { cleanQuoteDetails, emptyQuoteDetails, parseQuoteDetails, quoteModeOf } from "src/utils/quote";
 import { describePassages, parseServiceDates } from "src/utils/passages";
 import { taxRatesAtom, setTaxRatesAtom } from "src/atoms/tax-rate";
 import { siderAtom } from "src/atoms/generic";
@@ -304,6 +305,12 @@ const PDFPreview: React.FC<{ createPDFDocument: () => React.ReactElement | null 
 
 const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" }) => {
   const isQuote = kind === "quote";
+  // Deux sortes de devis : entretien (prestation + planning) ou travaux (lignes détaillées, comme une facture)
+  const [quoteMode, setQuoteMode] = useState<"maintenance" | "works">(() =>
+    (window.history.state?.usr as any)?.quoteMode === "works" ? "works" : "maintenance",
+  );
+  const isWorks = isQuote && quoteMode === "works";
+  const isMaint = isQuote && !isWorks;
   const basePath = isQuote ? "/quotes" : "/invoices";
   const location = useLocation();
   const navigate = useNavigate();
@@ -381,10 +388,10 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
         : organization.due_days
           ? dayjs().add(organization.due_days, "day")
           : null,
-      lineItems: isQuote
+      lineItems: isMaint
         ? []
         : [{ quantity: 1, taxRate: get(find(taxRates, { isDefault: 1 }), "id") }],
-      quoteDetails: isQuote ? emptyQuoteDetails() : undefined,
+      quoteDetails: isMaint ? emptyQuoteDetails() : undefined,
       customerNotes: organization.customerNotes,
       overdueCharge: organization.overdueCharge || 0,
       number: isNew ? nextInvoiceNumber || "" : undefined,
@@ -397,7 +404,7 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
           ...item,
           total: multiplyDecimal(item.quantity, item.unitPrice),
         })),
-        quoteDetails: isQuote
+        quoteDetails: isQuote && quoteModeOf(invoice.quoteDetails) === "maintenance"
           ? parseQuoteDetails(invoice.quoteDetails) || emptyQuoteDetails()
           : undefined,
       };
@@ -417,10 +424,11 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
           ...item,
           total: multiplyDecimal(item.quantity, item.unitPrice),
         })),
-        quoteDetails: isQuote
+        quoteDetails: isQuote && quoteModeOf(invoice.quoteDetails) === "maintenance"
           ? parseQuoteDetails(invoice.quoteDetails) || emptyQuoteDetails()
           : undefined,
       };
+      if (isQuote) setQuoteMode(quoteModeOf(invoice.quoteDetails));
       form.resetFields();
       form.setFieldsValue(newValues);
     }
@@ -431,7 +439,7 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
     // getFieldsValue(true) garde aussi les champs non affichés des lignes
     // (prestation, jours de passage, unité)
     const allValues = form.getFieldsValue(true);
-    if (isQuote) {
+    if (isMaint) {
       // Devis d'entretien : pas de lignes, le montant affiché est le prix par passage
       const details = cleanQuoteDetails(allValues.quoteDetails);
       await setInvoice({
@@ -451,10 +459,11 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
       ...values,
       lineItems: allValues.lineItems || values.lineItems,
       kind,
+      ...(isWorks ? { quoteDetails: JSON.stringify({ mode: "works" }) } : {}),
       subTotal,
       taxTotal,
       total,
-      overdueCharge: values.overdueCharge,
+      overdueCharge: isWorks ? 0 : values.overdueCharge,
     });
     setSubmitting(false);
   };
@@ -543,18 +552,18 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
     }
 
     // Create merged invoice data with form values and computed totals
-    const quoteDetails = isQuote ? cleanQuoteDetails(formValues.quoteDetails) : undefined;
+    const quoteDetails = isMaint ? cleanQuoteDetails(formValues.quoteDetails) : isWorks ? ({ mode: "works" } as any) : undefined;
     const invoiceForPDF = {
       ...invoice, // Start with database data
       ...formValues, // Override with current form values
       kind,
       quoteDetails,
       // Use computed totals from the current component state
-      subTotal: isQuote ? quoteDetails?.pricePerPassage : subTotal,
-      taxTotal: isQuote ? 0 : taxTotal,
-      total: isQuote ? quoteDetails?.pricePerPassage : total,
+      subTotal: isMaint ? quoteDetails?.pricePerPassage : subTotal,
+      taxTotal: isMaint ? 0 : taxTotal,
+      total: isMaint ? quoteDetails?.pricePerPassage : total,
       // Ensure line items have the correct totals
-      lineItems: isQuote ? [] : formValues.lineItems || [],
+      lineItems: isMaint ? [] : formValues.lineItems || [],
     };
 
     return (
@@ -629,7 +638,7 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
 
   // Changement de client : on applique ses tarifs aux lignes liées à une prestation
   const repriceForClient = (clientId: string) => {
-    if (isQuote) {
+    if (isMaint) {
       const details = form.getFieldValue("quoteDetails") || {};
       const service = details.serviceId ? find(services, { id: details.serviceId }) : undefined;
       const price = priceForClient(service, clientId, clientPrices);
@@ -665,15 +674,15 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
   const openSendModal = async () => {
     if (!(await saveCurrent())) return;
     const formValues = form.getFieldsValue(true);
-    const quoteDetails = isQuote ? cleanQuoteDetails(formValues.quoteDetails) : undefined;
+    const quoteDetails = isMaint ? cleanQuoteDetails(formValues.quoteDetails) : isWorks ? ({ mode: "works" } as any) : undefined;
     setSendData({
       ...invoice,
       ...formValues,
       kind,
       quoteDetails,
-      subTotal: isQuote ? quoteDetails?.pricePerPassage : subTotal,
-      taxTotal: isQuote ? 0 : taxTotal,
-      total: isQuote ? quoteDetails?.pricePerPassage : total,
+      subTotal: isMaint ? quoteDetails?.pricePerPassage : subTotal,
+      taxTotal: isMaint ? 0 : taxTotal,
+      total: isMaint ? quoteDetails?.pricePerPassage : total,
     });
     setSendOpen(true);
   };
@@ -862,7 +871,27 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
               </Col>
             </Row>
 
-            {isQuote ? (
+            {isQuote && (isNew || quoteMode === "works") && (
+              <div style={{ marginTop: 16 }}>
+                <Segmented
+                  value={quoteMode}
+                  disabled={!isNew}
+                  onChange={(v) => {
+                    const mode = v as "maintenance" | "works";
+                    setQuoteMode(mode);
+                    if (mode === "works" && !(form.getFieldValue("lineItems") || []).length) {
+                      form.setFieldValue("lineItems", [{ quantity: 1, taxRate: get(find(taxRates, { isDefault: 1 }), "id") }]);
+                    }
+                    if (mode === "maintenance" && !form.getFieldValue("quoteDetails")) form.setFieldValue("quoteDetails", emptyQuoteDetails());
+                  }}
+                  options={[
+                    { label: "Devis d'entretien", value: "maintenance" },
+                    { label: "Devis de travaux", value: "works" },
+                  ]}
+                />
+              </div>
+            )}
+            {isMaint ? (
               <div style={{ marginTop: 20 }}>
                 <QuoteEditor form={form} services={services} clientPrices={clientPrices} />
               </div>
@@ -1145,9 +1174,9 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
             )}
 
             <Row gutter={16}>
-              <Col span={isQuote ? 16 : 8}>
+              <Col span={isMaint ? 16 : 8}>
                 <Form.Item
-                  label={isQuote ? "Notes (imprimées sous le planning)" : t`Customer note`}
+                  label={isMaint ? "Notes (imprimées sous le planning)" : isWorks ? "Conditions et remarques (imprimées sous le tableau)" : t`Customer note`}
                   name="customerNotes"
                 >
                   <TextArea rows={4} />
@@ -1155,7 +1184,7 @@ const InvoiceDetails: React.FC<{ kind?: DocumentKind }> = ({ kind = "invoice" })
               </Col>
 
               {/* Totals */}
-              <Col span={12} offset={4} style={{ display: isQuote ? "none" : undefined }}>
+              <Col span={12} offset={4} style={{ display: isMaint ? "none" : undefined }}>
                 <Descriptions
                   column={1}
                   styles={{
