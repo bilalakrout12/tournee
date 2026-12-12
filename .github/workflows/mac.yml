@@ -1,0 +1,73 @@
+name: Tournée Mac
+
+on:
+  push:
+    branches: [main]
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tournee-mac
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: mac/src-tauri
+
+      - name: Dépendances
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Vérification du code (TypeScript)
+        run: pnpm type-check
+
+      - name: Icônes de l'app
+        run: pnpm tauri icon app-icon.png
+
+      - name: Construction de l'app (Intel et Apple Silicon)
+        run: pnpm tauri build --target universal-apple-darwin --bundles dmg
+
+      - name: Préparer le fichier
+        id: dmg
+        run: |
+          f=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          cp "$f" "$GITHUB_WORKSPACE/Tournee-Mac.dmg"
+          echo "file=$GITHUB_WORKSPACE/Tournee-Mac.dmg" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tournee-Mac
+          path: ${{ steps.dmg.outputs.file }}
+
+      - name: Publier la dernière version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete mac-latest --yes --cleanup-tag || true
+          gh release create mac-latest "${{ steps.dmg.outputs.file }}" \
+            --title "Tournée Mac (dernière version)" \
+            --notes "Construite automatiquement depuis le commit ${GITHUB_SHA::7}. Premier lancement : clic droit sur l'app › Ouvrir." \
+            --latest=false
