@@ -31,7 +31,7 @@ import {
   TourneeFileError,
   type TourneeInvoice,
 } from "src/utils/tournee";
-import { buildMonth, getCloud, monthName } from "src/utils/cloud";
+import { buildMonth, getCloud, monthName, setInvoiced } from "src/utils/cloud";
 
 const { Text, Paragraph } = Typography;
 
@@ -171,6 +171,14 @@ const TourneeImport = ({
       clients,
       maintenanceId,
     });
+    // Les factures créées remontent sur l'iPhone : le mois passe en « facturé » pour ces clients
+    if (cloudMonth) {
+      await Promise.all(
+        selected.slice(0, created.length).map((row) =>
+          row.invoice.client.tourneeKey ? setInvoiced(row.invoice.client.tourneeKey, row.invoice.month).catch(() => undefined) : undefined,
+        ),
+      );
+    }
     setWorking(false);
     setResults(created);
     setImportError(failure);

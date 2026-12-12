@@ -14,6 +14,7 @@ import {
   DatabaseOutlined,
   BarChartOutlined,
   ProjectOutlined,
+  ExperimentOutlined,
   FileProtectOutlined,
   AppstoreOutlined,
   BgColorsOutlined,
@@ -156,6 +157,11 @@ export default function BaseLayout() {
                 </Link>
               ),
               key: "clients",
+            },
+            {
+              icon: <ExperimentOutlined />,
+              label: <Link to="/products">Produits</Link>,
+              key: "products",
             },
             {
               icon: <ProjectOutlined />,

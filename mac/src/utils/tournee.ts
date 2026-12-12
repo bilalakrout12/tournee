@@ -21,6 +21,7 @@ export type TourneeClient = {
   address: string;
   email: string;
   phone: string;
+  tourneeKey?: string; // clé du client dans Tournée (synchronisation directe)
 };
 
 export type TourneeLine = {
@@ -114,6 +115,7 @@ export const parseTourneeFile = (content: string): TourneeFile => {
         address: text(raw?.client?.address),
         email: text(raw?.client?.email),
         phone: text(raw?.client?.phone),
+        tourneeKey: text(raw?.client?.tourneeKey) || undefined,
       };
       const lines: TourneeLine[] = (Array.isArray(raw?.lines) ? raw.lines : [])
         .map((line: any) => ({

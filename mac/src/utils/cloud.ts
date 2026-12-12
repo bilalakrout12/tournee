@@ -4,7 +4,7 @@
 
 import { getApps, initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { collection, initializeFirestore, onSnapshot, query, where, type Unsubscribe } from "firebase/firestore";
+import { collection, deleteDoc, doc, initializeFirestore, onSnapshot, query, setDoc, where, type Unsubscribe } from "firebase/firestore";
 
 const CONFIG = {
   apiKey: "AIzaSyDvG1t3IAzbsNyVKGy9-XkX6-LEnmv6eJ8",
@@ -28,10 +28,12 @@ export type CloudState = {
   pools: Docs;
   lines: Docs;
   invoiced: Docs;
+  products: Docs;
   updatedAt: number | null;
 };
 
-let state: CloudState = { status: "loading", email: "", error: "", pools: {}, lines: {}, invoiced: {}, updatedAt: null };
+let state: CloudState = { status: "loading", email: "", error: "", pools: {}, lines: {}, invoiced: {}, products: {}, updatedAt: null };
+let currentUid: string | null = null;
 const listeners = new Set<() => void>();
 const emit = (patch: Partial<CloudState>) => {
   state = { ...state, ...patch };
@@ -75,7 +77,7 @@ const stop = () => {
 const watch = (uid: string) => {
   stop();
   const ready = new Set<string>();
-  const sub = (name: "pools" | "lines" | "invoiced", ref: any) =>
+  const sub = (name: "pools" | "lines" | "invoiced" | "products", ref: any) =>
     onSnapshot(
       ref,
       (snap: any) => {
@@ -84,7 +86,7 @@ const watch = (uid: string) => {
           map[d.id] = { id: d.id, ...dec(d.data()) };
         });
         ready.add(name);
-        emit({ [name]: map, updatedAt: Date.now(), error: "", status: ready.size === 3 ? "ready" : "connecting" } as Partial<CloudState>);
+        emit({ [name]: map, updatedAt: Date.now(), error: "", status: ready.size === 4 ? "ready" : "connecting" } as Partial<CloudState>);
       },
       (err: any) => emit({ status: "error", error: frError(err) }),
     );
@@ -93,16 +95,18 @@ const watch = (uid: string) => {
     sub("pools", collection(db, "users", uid, "pools")),
     sub("lines", query(collection(db, "users", uid, "lines"), where("month", ">=", from))),
     sub("invoiced", collection(db, "users", uid, "invoiced")),
+    sub("products", collection(db, "users", uid, "products")),
   ];
 };
 
 onAuthStateChanged(auth, (user) => {
+  currentUid = user && !user.isAnonymous ? user.uid : null;
   if (user && !user.isAnonymous) {
     emit({ status: "connecting", email: user.email || "", error: "" });
     watch(user.uid);
   } else {
     stop();
-    emit({ status: "signedout", email: "", pools: {}, lines: {}, invoiced: {}, updatedAt: null });
+    emit({ status: "signedout", email: "", pools: {}, lines: {}, invoiced: {}, products: {}, updatedAt: null });
   }
 });
 
@@ -202,6 +206,7 @@ export const buildMonth = (s: CloudState, month: string) => {
           email: p.email || "",
           phone: p.phone || "",
           withoutFile: key.startsWith("g:"),
+          tourneeKey: key,
         },
         date: last,
         month,
@@ -242,3 +247,40 @@ export const monthName = (month: string) => {
   return m >= 1 && m <= 12 ? `${MONTHS[m - 1]} ${y}` : month;
 };
 export const shortDay = (iso: string) => (iso ? dayMonth(iso) : "");
+
+// ---------- Écritures partagées avec l'iPhone ----------
+// Le téléphone écoute le cloud en direct : ce qui est écrit ici apparaît sur l'iPhone.
+
+const userDoc = (col: string, id: string) => {
+  if (!currentUid) throw new Error("Connecte-toi à Tournée d'abord (encart Tournée, page Factures).");
+  return doc(db, "users", currentUid, col, id);
+};
+const clean = (v: any): any => JSON.parse(JSON.stringify(v, (_k, x) => (x === undefined ? null : x)));
+export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export type ProductVariant = { id: string; name: string; price: number | null };
+export type Product = {
+  id?: string;
+  name: string;
+  pack: string;
+  packSize: number | null;
+  packUnit: string;
+  price: number | null;
+  kind: string;
+  variants: ProductVariant[];
+  [key: string]: any;
+};
+
+/** Crée ou modifie un produit ; les réglages de dosage faits sur l'iPhone sont conservés */
+export const saveProduct = async (id: string | null, data: Product) => {
+  const pid = id || newId();
+  const existing = id ? state.products[id] || {} : { calc: "none", dose: null, doseUnit: "g", step: null };
+  const { id: _omit, ...rest } = { ...existing, ...data } as any;
+  await setDoc(userDoc("products", pid), clean(rest));
+  return pid;
+};
+export const deleteProduct = (id: string) => deleteDoc(userDoc("products", id));
+
+/** Marque « facturé » pour un client et un mois (visible sur l'iPhone, onglet Facturation) */
+export const setInvoiced = (clientKey: string, month: string, on = true) =>
+  on ? setDoc(userDoc("invoiced", `${clientKey}_${month}`), { at: new Date().toISOString(), from: "mac" }) : deleteDoc(userDoc("invoiced", `${clientKey}_${month}`));

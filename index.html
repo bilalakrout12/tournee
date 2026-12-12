@@ -1078,7 +1078,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1141,7 +1141,14 @@ const LocalDB = (() => {
   }
   async function restoreDocs(docs) { await write('docs', st => { st.clear(); Object.entries(docs).forEach(([k, v]) => st.put(v, k)); }); }
   const clearBlobs = () => write('blobs', st => st.clear());
-  return { init, doc: docRef, collection: c => query(c), putBlob, getBlob, delBlob, blobKeys, dump, restore, restoreDocs, clearBlobs, size: () => mem.size, peek: p => mem.get(p), setHook: f => { hook = f; } };
+  async function applyRemote(path, data) {
+    const cur = mem.get(path);
+    if (data === undefined) { if (cur === undefined) return false; await write('docs', st => st.delete(path)); mem.delete(path); notify(); return true; }
+    const v = JSON.parse(JSON.stringify(data));
+    if (cur !== undefined && JSON.stringify(cur) === JSON.stringify(v)) return false;
+    await write('docs', st => st.put(v, path)); mem.set(path, v); notify(); return true;
+  }
+  return { init, applyRemote, doc: docRef, collection: c => query(c), putBlob, getBlob, delBlob, blobKeys, dump, restore, restoreDocs, clearBlobs, size: () => mem.size, peek: p => mem.get(p), setHook: f => { hook = f; } };
 })();
 
 /* ---------- Sauvegarde cloud (Firebase, espace personnel) ----------
@@ -1174,7 +1181,7 @@ const Cloud = (() => {
       fs = fb.firestore();
       try { await fs.enablePersistence({ synchronizeTabs: false }); } catch { }
       au = fb.auth();
-      au.onAuthStateChanged(u => { st.user = u ? { uid: u.uid, email: u.email, anon: !!u.isAnonymous } : null; st.phase = u ? 'checking' : 'signedout'; st.error = ''; changed(); if (userHook) userHook(st.user); else if (u) release(); });
+      au.onAuthStateChanged(u => { stopLive(); st.user = u ? { uid: u.uid, email: u.email, anon: !!u.isAnonymous } : null; st.phase = u ? 'checking' : 'signedout'; st.error = ''; changed(); if (userHook) userHook(st.user); else if (u) release(); });
     })();
     try { await loadP; } catch (e) { loadP = null; st.phase = 'error'; st.error = e.message || String(e); changed(); throw e; }
   }
@@ -1206,7 +1213,25 @@ const Cloud = (() => {
     for (const c of COLS) { const snap = await fs.collection(`users/${st.user.uid}/${c}`).get({ source: 'server' }); snap.forEach(d => { docs[`${c}/${d.id}`] = dec(d.data()); }); }
     return docs;
   }
-  function release() { if (!st.user) return; st.phase = 'ready'; changed(); flush(); }
+  let live = [];
+  function stopLive() { live.forEach(u => { try { u(); } catch { } }); live = []; }
+  // Lecture dans les deux sens : ce qui change dans le cloud (Mac, autre téléphone) arrive ici.
+  // Une modification locale pas encore envoyée garde la priorité (elle partira juste après).
+  function startLive() {
+    stopLive(); if (!st.user) return;
+    COLS.forEach(c => {
+      live.push(fs.collection(`users/${st.user.uid}/${c}`).onSnapshot(snap => {
+        snap.docChanges().forEach(ch => {
+          if (ch.doc.metadata && ch.doc.metadata.hasPendingWrites) return;
+          const path = `${c}/${ch.doc.id}`;
+          if (dirty.has(path)) return;
+          LocalDB.applyRemote(path, ch.type === 'removed' ? undefined : dec(ch.doc.data())).catch(() => { });
+        });
+        st.last = Date.now();
+      }, e => { st.error = errFr(e); changed(); }));
+    });
+  }
+  function release() { if (!st.user) return; st.phase = 'ready'; changed(); flush(); startLive(); }
   async function checkMember() { try { await fs.doc(`users/${st.user.uid}/settings/main`).get({ source: 'server' }); return 'yes'; } catch (e) { return e && e.code === 'permission-denied' ? 'no' : 'unknown'; } }
   async function join(code) {
     try {
@@ -2222,6 +2247,7 @@ function prodOptions(sel, custom) {
   const list = products();
   return `<option value="">Choisir…</option>` + list.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('') + (custom ? `<option value="__custom" ${sel === '__custom' ? 'selected' : ''}>Autre produit (hors liste)…</option>` : '');
 }
+const prodVariant = (p, vid) => p && vid && Array.isArray(p.variants) ? p.variants.find(v => v.id === vid) || null : null;
 function rowsHtml(list, kind) {
   if (!list.length) return `<p class="hint">${kind === 'prod' ? 'Aucun produit ajouté.' : 'Aucun besoin ajouté.'}</p>`;
   return list.map((r, i) => {
@@ -2232,12 +2258,13 @@ function rowsHtml(list, kind) {
       <p class="hint" style="flex:1 1 100%">Facturé au client, sans être ajouté au catalogue.</p>
       <button type="button" class="icon-btn" data-v="row-del" aria-label="Retirer">${ICON.x}</button>
     </div>`;
-    const p = S.products[r.productId];
-    const priceTxt = p ? (p.price != null ? `× ${eur(p.price)}` : '<span style="color:var(--warn)">prix à renseigner</span>') : '';
+    const p = S.products[r.productId], pv = prodVariant(p, r.variant), pp = pv ? pv.price : p && p.price;
+    const priceTxt = p ? (pp != null && pp !== '' ? `× ${eur(pp)}` : '<span style="color:var(--warn)">prix à renseigner</span>') : '';
+    const varSel = p && p.variants && p.variants.length ? `<label class="f"><span>Marque ou magasin</span><select data-f="variant"><option value="">Prix standard${p.price != null && p.price !== '' ? ' · ' + eur(p.price) : ''}</option>${p.variants.map(v => `<option value="${esc(v.id)}" ${v.id === r.variant ? 'selected' : ''}>${esc(v.name)} · ${eur(v.price)}</option>`).join('')}</select></label>` : '';
     if (kind === 'prod') return `<div class="prow" data-i="${i}" data-kind="prod">
       <select data-f="productId" aria-label="Produit">${prodOptions(r.productId, true)}</select>
       <label class="f"><span>Quantité utilisée${p && p.packUnit ? ` (${esc(p.packUnit)})` : ''} <small>facultatif</small></span><input data-f="used" inputmode="decimal" value="${esc(String(r.used ?? '').replace('.', ','))}"></label>
-      <div class="rowbill"><span>Facturer</span>${stepper({ attr: 'data-f="packs"', value: r.packs || 0, min: 0, max: 20, label: 'Conditionnements facturés' })}<span>${esc(p ? packName(p) : 'conditionnement')} ${priceTxt}</span></div>
+      ${varSel}<div class="rowbill"><span>Facturer</span>${stepper({ attr: 'data-f="packs"', value: r.packs || 0, min: 0, max: 20, label: 'Conditionnements facturés' })}<span>${esc(p ? packName(p) : 'conditionnement')} ${priceTxt}</span></div>
       <button type="button" class="icon-btn" data-v="row-del" aria-label="Retirer">${ICON.x}</button>
     </div>`;
     return `<div class="prow" data-i="${i}" data-kind="need">
@@ -2484,7 +2511,8 @@ function openValidation(stopId) {
       const list = row.dataset.kind === 'prod' ? state.products : state.needs, r = list[+row.dataset.i], k = t.dataset.f;
       if (!k) return;
       r[k] = t.type === 'checkbox' ? t.checked : t.value;
-      if (k === 'productId') { if (r.productId === '__custom' && !(+r.packs)) r.packs = 1; renderRows(); }
+      if (k === 'productId') { r.variant = ''; if (r.productId === '__custom' && !(+r.packs)) r.packs = 1; renderRows(); }
+      if (k === 'variant') renderRows();
       return;
     }
     if (t.name === 'type') { setType(t.value); return; }
@@ -2539,7 +2567,7 @@ function openValidation(stopId) {
         if (L.num(r.cprice) == null) errs.push(`prix de ${(r.cname || '').trim() || 'produit hors liste'}`);
         return;
       }
-      const pr = S.products[r.productId]; if (+r.packs > 0 && (pr.price == null || pr.price === '')) errs.push(`prix du conditionnement de ${pr.name} (à renseigner dans Réglages)`);
+      const pr = S.products[r.productId], pv = prodVariant(pr, r.variant); if (+r.packs > 0 && !pv && (pr.price == null || pr.price === '')) errs.push(`prix du conditionnement de ${pr.name} (à renseigner dans Réglages)`);
     });
     state.sugg.forEach(sg => { const sa = state.sadd[sg.kind]; if (sa && sa.added != null && String(sa.added).trim() !== '' && L.num(sa.added) == null) errs.push(`quantité mise de ${sg.prod.name}`); });
     const box = $('#verr', el);
@@ -2551,7 +2579,8 @@ function openValidation(stopId) {
     const products = rows.map(r => {
       if (r.productId === '__custom') return { custom: true, productId: null, name: r.cname.trim(), used: null, usedUnit: '', packs: Math.max(1, Math.round(+r.packs || 1)), pack: '', price: L.num(r.cprice) };
       const pr = S.products[r.productId];
-      return { productId: r.productId, name: pr.name, used: L.num(r.used), usedUnit: pr.packUnit || '', packs: Math.round(+r.packs || 0), pack: packName(pr), price: +pr.price || 0 };
+      const pv = prodVariant(pr, r.variant);
+      return { productId: r.productId, name: pr.name, used: L.num(r.used), usedUnit: pr.packUnit || '', packs: Math.round(+r.packs || 0), pack: packName(pr), price: pv ? +pv.price || 0 : +pr.price || 0, ...(pv ? { variant: pv.name } : {}) };
     });
     const doses = [], autoNeeds = [];
     state.sugg.filter(sg => sg.prod && sg.need != null).forEach(sg => {
@@ -2584,7 +2613,7 @@ function openValidation(stopId) {
     const line = (o, i) => ops.push(put('lines', vid + '-' + i, { poolId: p.id, ...(g2 ? { guest: g2 } : {}), month, date, source: 'visite', refId: vid, ...o }));
     let li = 0;
     line({ kind: ent ? 'passage' : 'ponctuel', label, qty: 1, unit: '', unitPrice: price }, li++);
-    products.filter(x => x.packs > 0).forEach(x => line({ kind: 'produit', label: x.name, qty: x.packs, unit: x.pack, unitPrice: x.price }, li++));
+    products.filter(x => x.packs > 0).forEach(x => line({ kind: 'produit', label: x.name, qty: x.packs, unit: x.pack, unitPrice: x.price, ...(x.variant ? { variant: x.variant } : {}) }, li++));
     state.needs.filter(r => r.productId).forEach(r => { const pr = S.products[r.productId]; ops.push(put('needs', uid(), { poolId: p.id, productId: r.productId, name: pr.name, qty: Math.max(1, Math.round(+r.packs || 1)), unit: packName(pr), note: (r.note || '').trim(), status: 'open', createdAt: Date.now() })); });
     autoNeeds.forEach(n => ops.push(put('needs', uid(), n)));
     $$('input[data-bring]', f).forEach(i => { if (i.checked) ops.push(upd('needs', i.dataset.bring, { deliveredAt: date, deliveredVisit: vid })); });
@@ -3168,6 +3197,7 @@ function openBuy(needId) {
     html: `<form class="form" id="bform" novalidate>
       <p><b>${esc(n.name)}</b> pour <b>${esc(p ? p.name : 'client inconnu')}</b></p>
       <div class="f"><span>Quantité achetée <small>(${esc(pr ? packName(pr) : (n.unit || 'conditionnement'))})</small></span>${stepper({ attr: 'name="qty"', value: Math.max(1, Math.round(+n.qty || 1)), min: 1, max: 20, slider: true, label: 'Nombre de conditionnements achetés' })}</div>
+      ${pr && pr.variants && pr.variants.length ? `<label class="f"><span>Marque ou magasin</span><select name="variant"><option value="">Prix standard${pr.price != null && pr.price !== '' ? ' · ' + eur(pr.price) : ''}</option>${pr.variants.map(v => `<option value="${esc(v.id)}">${esc(v.name)} · ${eur(v.price)}</option>`).join('')}</select><small>Le prix se met à jour ; la marque n’apparaît pas sur la facture.</small></label>` : ''}
       <div class="grid2"><label class="f" data-req="price"><span>Prix de vente par ${esc(pr ? packName(pr) : 'conditionnement')} (€)</span><input name="price" inputmode="decimal" value="${esc(pr && pr.price != null ? String(pr.price).replace('.', ',') : '')}"></label>
       <label class="f"><span>Date d’achat</span><input type="date" name="date" value="${today()}"></label></div>
       <div class="result" id="b-total"></div>
@@ -3177,7 +3207,7 @@ function openBuy(needId) {
   });
   const f = $('#bform', el);
   const tot = () => { const q = L.num(f.elements.qty.value), pu = L.num(f.elements.price.value); $('#b-total', el).innerHTML = q != null && pu != null ? `<span>À facturer à ${esc(p ? p.name : 'ce client')}</span><b>${eur(q * pu)}</b><small>${nf(q, 0)} × ${eur(pu)}</small>` : '<span>Renseigne le prix de vente.</span>'; };
-  tot(); f.addEventListener('input', tot);
+  tot(); f.addEventListener('input', e => { if (e.target.name === 'variant') { const v = prodVariant(pr, e.target.value), pz = v ? v.price : pr && pr.price; f.elements.price.value = pz != null && pz !== '' ? String(pz).replace('.', ',') : ''; } tot(); });
   el.addEventListener('click', async e => {
     if (!e.target.closest('[data-v="save"]')) return;
     const qty = Math.max(1, Math.round(+f.elements.qty.value || 1)), price = L.num(f.elements.price.value), date = f.elements.date.value || today();
@@ -3185,10 +3215,10 @@ function openBuy(needId) {
     const lid = uid();
     closeSheet();
     const ops = [
-      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: n.name, qty, unit: pr ? packName(pr) : (n.unit || ''), unitPrice: price }),
+      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: n.name, qty, unit: pr ? packName(pr) : (n.unit || ''), unitPrice: price, ...(f.elements.variant && prodVariant(pr, f.elements.variant.value) ? { variant: prodVariant(pr, f.elements.variant.value).name } : {}) }),
       upd('needs', needId, { status: 'bought', boughtAt: date, lineId: lid, qty })
     ];
-    if (pr && (pr.price == null || pr.price === '')) ops.push(upd('products', pr.id, { price }));
+    if (pr && (pr.price == null || pr.price === '') && !(f.elements.variant && f.elements.variant.value)) ops.push(upd('products', pr.id, { price }));
     await run(ops, 'Achat facturé · à apporter au prochain passage');
   });
 }
@@ -3541,11 +3571,21 @@ function openProduct(id) {
         <div class="grid3" id="pr-dose"><label class="f"><span>Dose</span><input name="dose" inputmode="decimal" value="${val(p.dose)}"></label><label class="f"><span>Unité de dose</span><select name="doseUnit">${['g', 'ml', 'kg'].map(u => `<option ${u === (p.doseUnit || 'g') ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label class="f" id="pr-step"><span>Palier</span><input name="step" inputmode="decimal" value="${val(p.step)}"><small id="pr-step-h"></small></label></div>
         <p class="hint" id="pr-explain"></p>
       </fieldset>
+      <fieldset><legend>Marques et magasins</legend>
+        <p class="hint">Une ligne par marque ou magasin, avec son prix de vente. Tu choisis la marque à l’achat ou au passage : le prix suit, et seul le nom du produit apparaît sur la facture.</p>
+        <div id="pr-vars"></div>
+        <button type="button" class="btn ghost sm" data-v="var-add" style="justify-self:start">+ Ajouter une marque</button>
+      </fieldset>
       ${id ? `<button type="button" class="btn ghost danger" data-v="delete" style="justify-self:start">Supprimer ce produit</button>` : ''}
     </form>`,
     foot: `<button class="btn primary" data-v="save">Enregistrer</button>`
   });
   const f = $('#prform', el);
+  const vars = (p.variants || []).map(v => ({ ...v }));
+  const varsHtml = () => vars.length ? vars.map((v, i) => `<div class="prow" data-vi="${i}"><label class="f"><span>Marque ou magasin</span><input data-vf="name" value="${esc(v.name || '')}" placeholder="Ex. : Bayrol, Leroy Merlin"></label><label class="f"><span>Prix de vente (€)</span><input data-vf="price" inputmode="decimal" value="${esc(String(v.price ?? '').replace('.', ','))}"></label><button type="button" class="icon-btn" data-v="var-del" aria-label="Retirer cette marque">${ICON.x}</button></div>`).join('') : '<p class="hint">Aucune marque : le prix du conditionnement s’applique.</p>';
+  const paintVars = () => { $('#pr-vars', el).innerHTML = varsHtml(); };
+  paintVars();
+  el.addEventListener('input', e => { const r = e.target.closest('[data-vi]'); if (r && e.target.dataset.vf) vars[+r.dataset.vi][e.target.dataset.vf] = e.target.value; });
   const refresh = () => {
     const calc = f.elements.calc.value, kind = f.elements.kind.value, param = PARAM_OF[kind];
     $('#pr-dose', el).hidden = calc === 'none'; $('#pr-step', el).hidden = calc !== 'step';
@@ -3557,11 +3597,16 @@ function openProduct(id) {
   el.addEventListener('click', async e => {
     const b = e.target.closest('[data-v]'); if (!b) return;
     if (b.dataset.v === 'delete') { if (!armed(b, 'Confirmer la suppression')) return; closeSheet(); await run(del('products', id), 'Produit supprimé'); return; }
+    if (b.dataset.v === 'var-add') { vars.push({ id: uid(), name: '', price: '' }); paintVars(); const ins = el.querySelectorAll('[data-vf="name"]'); if (ins.length) ins[ins.length - 1].focus(); return; }
+    if (b.dataset.v === 'var-del') { vars.splice(+b.closest('[data-vi]').dataset.vi, 1); paintVars(); return; }
     if (b.dataset.v !== 'save') return;
     const name = f.elements.name.value.trim(); if (!name) { f.querySelector('[data-req="name"]').classList.add('missing'); return; }
     const doc = { name, kind: f.elements.kind.value, calc: f.elements.calc.value, dose: L.num(f.elements.dose.value), doseUnit: f.elements.doseUnit.value, step: L.num(f.elements.step.value), pack: f.elements.pack.value.trim(), packSize: L.num(f.elements.packSize.value), packUnit: f.elements.packUnit.value, price: L.num(f.elements.price.value) };
     if (doc.calc === 'step' && (!doc.dose || !doc.step)) { toast('Renseigne la dose et le palier.', true); return; }
     if (doc.calc === 'fixe' && !doc.dose) { toast('Renseigne la dose.', true); return; }
+    const vbad = vars.find(v => (v.name || '').trim() && L.num(v.price) == null);
+    if (vbad) { toast(`Indique le prix de la marque « ${vbad.name.trim()} ».`, true); return; }
+    doc.variants = vars.filter(v => (v.name || '').trim()).map(v => ({ id: v.id || uid(), name: v.name.trim(), price: L.num(v.price) }));
     closeSheet();
     await run(put('products', id || uid(), doc), 'Produit enregistré');
   });

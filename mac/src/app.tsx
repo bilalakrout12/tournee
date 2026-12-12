@@ -48,6 +48,7 @@ import { organizationIdAtom, setOrganizationsAtom } from "src/atoms/organization
 import BaseLayout from "src/layouts/base";
 import Clients from "src/routes/clients";
 import Projects from "src/routes/projects";
+import Products from "src/routes/products";
 import Index from "src/routes/index";
 import Invoices from "src/routes/invoices";
 import InvoiceDetails from "src/routes/invoices/details.tsx";
@@ -189,6 +190,9 @@ const AppContent = () => {
           </Route>
           <Route path="/clients" element={<BaseLayout />}>
             <Route index element={<Clients />} />
+          </Route>
+          <Route path="/products" element={<BaseLayout />}>
+            <Route index element={<Products />} />
           </Route>
           <Route path="/projects" element={<BaseLayout />}>
             <Route index element={<Projects />} />
