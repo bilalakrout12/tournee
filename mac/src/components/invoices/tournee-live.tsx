@@ -6,6 +6,7 @@ import { useAtomValue } from "jotai";
 
 import { organizationAtom } from "src/atoms/organization";
 import { getMirror, subscribeMirror } from "src/utils/remote";
+import { getSyncReport, subscribeSync } from "src/utils/sync";
 import { getFormattedNumber } from "src/utils/currencies";
 import {
   cloudSignIn,
@@ -34,6 +35,7 @@ const TourneeLive = ({ onPrepare }: { onPrepare: (month: string) => void }) => {
   const organization = useAtomValue(organizationAtom);
   const cloud = useSyncExternalStore(subscribeCloud, getCloud);
   const mirror = useSyncExternalStore(subscribeMirror, getMirror);
+  const shared = useSyncExternalStore(subscribeSync, getSyncReport);
   const [month, setMonth] = useState(defaultMonth);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +150,19 @@ const TourneeLive = ({ onPrepare }: { onPrepare: (month: string) => void }) => {
                 Copie des réglages pour les devis iPhone…
               </Text>
             )}
+            {shared.at ? (
+              shared.error ? (
+                <Text type="danger" style={{ fontSize: 12 }}>
+                  Base partagée : erreur ({shared.error})
+                </Text>
+              ) : (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Base partagée à jour à{" "}
+                  {new Date(shared.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+                  {shared.refused ? ` · ${shared.refused} modification(s) refusée(s)` : ""}
+                </Text>
+              )
+            ) : null}
           </Space>
         </Col>
       </Row>

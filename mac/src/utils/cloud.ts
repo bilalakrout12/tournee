@@ -30,10 +30,13 @@ export type CloudState = {
   invoiced: Docs;
   products: Docs;
   quotes: Docs;
+  mac_clients: Docs;
+  mac_docs: Docs;
+  mac_services: Docs;
   updatedAt: number | null;
 };
 
-let state: CloudState = { status: "loading", email: "", error: "", pools: {}, lines: {}, invoiced: {}, products: {}, quotes: {}, updatedAt: null };
+let state: CloudState = { status: "loading", email: "", error: "", pools: {}, lines: {}, invoiced: {}, products: {}, quotes: {}, mac_clients: {}, mac_docs: {}, mac_services: {}, updatedAt: null };
 let currentUid: string | null = null;
 const listeners = new Set<() => void>();
 const emit = (patch: Partial<CloudState>) => {
@@ -78,7 +81,7 @@ const stop = () => {
 const watch = (uid: string) => {
   stop();
   const ready = new Set<string>();
-  const sub = (name: "pools" | "lines" | "invoiced" | "products" | "quotes", ref: any) =>
+  const sub = (name: "pools" | "lines" | "invoiced" | "products" | "quotes" | "mac_clients" | "mac_docs" | "mac_services", ref: any) =>
     onSnapshot(
       ref,
       (snap: any) => {
@@ -87,7 +90,7 @@ const watch = (uid: string) => {
           map[d.id] = { id: d.id, ...dec(d.data()) };
         });
         ready.add(name);
-        emit({ [name]: map, updatedAt: Date.now(), error: "", status: ready.size === 5 ? "ready" : "connecting" } as Partial<CloudState>);
+        emit({ [name]: map, updatedAt: Date.now(), error: "", status: ready.size === 8 ? "ready" : "connecting" } as Partial<CloudState>);
       },
       (err: any) => emit({ status: "error", error: frError(err) }),
     );
@@ -98,6 +101,9 @@ const watch = (uid: string) => {
     sub("invoiced", collection(db, "users", uid, "invoiced")),
     sub("products", collection(db, "users", uid, "products")),
     sub("quotes", collection(db, "users", uid, "quotes")),
+    sub("mac_clients", collection(db, "users", uid, "mac_clients")),
+    sub("mac_docs", collection(db, "users", uid, "mac_docs")),
+    sub("mac_services", collection(db, "users", uid, "mac_services")),
   ];
 };
 
@@ -108,7 +114,7 @@ onAuthStateChanged(auth, (user) => {
     watch(user.uid);
   } else {
     stop();
-    emit({ status: "signedout", email: "", pools: {}, lines: {}, invoiced: {}, products: {}, quotes: {}, updatedAt: null });
+    emit({ status: "signedout", email: "", pools: {}, lines: {}, invoiced: {}, products: {}, quotes: {}, mac_clients: {}, mac_docs: {}, mac_services: {}, updatedAt: null });
   }
 });
 
@@ -301,3 +307,14 @@ export const markQuoteImported = (id: string, macId: string) =>
 export const markQuoteAcceptedOnMac = (id: string) =>
   setDoc(userDoc("quotes", id), { macAccepted: true }, { merge: true });
 export const isCloudReady = () => state.status === "ready" && !!currentUid;
+
+/** Écrit un document complet de users/<uid>/<col>/<id> (base partagée du Mac) */
+export const putCloudDoc = async (col: string, id: string, data: Record<string, unknown>) => {
+  if (!currentUid) throw new Error("Non connecté à Tournée");
+  await setDoc(userDoc(col, id), clean(data));
+};
+/** Fusionne des champs dans un document existant */
+export const mergeCloudDoc = async (col: string, id: string, data: Record<string, unknown>) => {
+  if (!currentUid) throw new Error("Non connecté à Tournée");
+  await setDoc(userDoc(col, id), clean(data), { merge: true });
+};

@@ -12,6 +12,8 @@ import BrandMark from "src/components/brand-mark";
 import { APP_NAME } from "src/utils/brand";
 import { getCloud, subscribeCloud } from "src/utils/cloud";
 import { importRemoteQuotes, pushMirror } from "src/utils/remote";
+import { syncShared } from "src/utils/sync";
+import { setClientsAtom } from "src/atoms/client";
 import { setInvoicesAtom } from "src/atoms/invoice";
 
 const { Option } = Select;
@@ -43,6 +45,7 @@ export default function BaseLayout() {
   const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const refreshInvoices = useSetAtom(setInvoicesAtom);
+  const refreshClients = useSetAtom(setClientsAtom);
 
   const organizations = useAtomValue(organizationsAtom);
   const organizationId = useAtomValue(organizationIdAtom);
@@ -52,6 +55,15 @@ export default function BaseLayout() {
   const quotesKey = Object.values(cloud.quotes || {})
     .map((q: any) => `${q.id}:${q.macId || ""}`)
     .join(",");
+  // Modifications venues d'ailleurs (connecteur Claude, iPhone) dans la base partagée
+  const sharedKey = (["mac_clients", "mac_docs", "mac_services"] as const)
+    .map((c) =>
+      Object.values((cloud as any)[c] || {})
+        .filter((d: any) => d && d.by !== "mac")
+        .map((d: any) => `${d.id}:${d.updatedAt}`)
+        .join(","),
+    )
+    .join("|");
 
   // Devis faits sur l'iPhone → base du Mac ; réglages du Mac → cloud (pour les devis suivants)
   useEffect(() => {
@@ -70,6 +82,15 @@ export default function BaseLayout() {
       }
       // Copie des réglages toujours tentée, même si la reprise des devis a échoué
       await pushMirror(organizationId);
+      // Base partagée : clients, factures, devis, prestations
+      const rep = await syncShared(organizationId);
+      if (rep.applied > 0 && alive) {
+        messageApi.info(`${rep.applied} modification${rep.applied > 1 ? "s" : ""} reçue${rep.applied > 1 ? "s" : ""} (Claude ou iPhone)`);
+        const path = window.location.pathname;
+        if (path.startsWith("/clients")) refreshClients();
+        if (path.startsWith("/quotes")) refreshInvoices("quote");
+        if (path.startsWith("/invoices") || path === "/") refreshInvoices("invoice");
+      }
     };
     run();
     const timer = window.setInterval(run, 60_000);
@@ -79,7 +100,7 @@ export default function BaseLayout() {
       window.clearInterval(timer);
       window.removeEventListener("focus", run);
     };
-  }, [cloud.status, organizationId, quotesKey]);
+  }, [cloud.status, organizationId, quotesKey, sharedKey]);
 
   if (!organizationId) {
     navigate("/");

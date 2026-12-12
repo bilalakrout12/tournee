@@ -308,6 +308,7 @@ function fsApi(env) {
       return out;
     },
     async set(path, data) { await call('/' + path, { method: 'PATCH', body: JSON.stringify({ fields: toFs(data).mapValue.fields }) }); },
+    async del(path) { await call('/' + path, { method: 'DELETE' }); },
     async merge(path, data) { const mask = Object.keys(data).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&'); await call(`/${path}?${mask}`, { method: 'PATCH', body: JSON.stringify({ fields: toFs(data).mapValue.fields }) }); }
   };
 }
@@ -442,6 +443,152 @@ async function runTool(name, a, env, origin) {
   throw new Error('Outil inconnu : ' + name);
 }
 
+
+// ---------- Contrôle complet : données de l'iPhone et base partagée du Mac ----------
+// Collections proposées à Claude → collections Firestore
+const COLLS = {
+  fiches: { col: 'pools', side: 'iphone', label: 'Fiches piscines (clients de la tournée)' },
+  planning: { col: 'stops', side: 'iphone', label: 'Passages prévus dans l’agenda' },
+  passages: { col: 'visits', side: 'iphone', label: 'Passages effectués (relevés, produits, compte-rendu)' },
+  besoins: { col: 'needs', side: 'iphone', label: 'Produits ou matériel à acheter / apporter' },
+  produits: { col: 'products', side: 'iphone', label: 'Catalogue de produits (marques et prix)' },
+  lignes: { col: 'lines', side: 'iphone', label: 'Lignes à facturer (passages, produits, interventions) par mois' },
+  devis_tournee: { col: 'quotes', side: 'iphone', label: 'Devis faits sur l’iPhone ou par ce connecteur' },
+  clients: { col: 'mac_clients', side: 'mac', label: 'Clients de Tournée Mac (facturation)' },
+  factures_devis: { col: 'mac_docs', side: 'mac', label: 'Factures et devis de Tournée Mac (montants en centimes)' },
+  prestations: { col: 'mac_services', side: 'mac', label: 'Prestations du catalogue Tournée Mac (prix en centimes)' },
+};
+const COLL_ENUM = Object.keys(COLLS);
+const SCHEMA_TEXT = `Champs utiles par collection (dates « AAAA-MM-JJ » sauf mention ; écrire seulement les champs à changer) :
+- fiches : name (« M. NOM Prénom »), address, phone, email, price (€ par passage), volume (m³), treatment, filtration, coverage, freqByMonth (12 nombres : passages par semaine de janvier à décembre, 1 = hebdo, 0.5 = toutes les 2 semaines, 0.25 = mensuel, 0 = aucun), prefDays (0 = lundi … 6 = dimanche), duration (min), notes, active (false = fiche archivée).
+- planning : poolId, date, order, done…
+- passages : poolId, date, notes, readings (relevés), products…
+- besoins : poolId, productId, name, qty, unit, status (« todo », « bought », « done »).
+- produits : name, pack, packSize, packUnit, kind, variants [{ id, name, price }] (prix de vente par marque/magasin).
+- lignes : poolId, month (« AAAA-MM »), date, kind (« passage », « produit », « intervention », « autre »), label, qty, unit, unitPrice (€), source.
+- devis_tournee : voir creer_devis ; champs archived, acceptedAt, sentAt.
+- clients : name (« NOM Prénom »), civility (« M. », « Mme », « M. et Mme »), address, emails [..], phone, website, registrationNumber, vatin, code.
+- factures_devis : kind (« invoice » / « quote »), clientId (id d’un client de « clients »), date et dueDate (millisecondes), state (draft, sent, paid, overdue, void, accepted, declined), subject, customerNotes, lineItems [{ description, quantity, unitPrice (centimes), unit }]. Le numéro est attribué par le Mac. Une facture émise (état ≠ draft) ne change plus de contenu : seul son état peut changer (ex. paid) ; sinon, faire un avoir.
+- prestations : name, description (1re ligne = titre, puis ce qui est inclus), unit, unitPrice (centimes).
+Les modifications des collections du Mac sont appliquées par Tournée Mac à sa prochaine ouverture (champ syncError en cas de refus).`;
+
+const HEAVY = new Set(['b64', 'logo', 'logoJpeg', 'photo', 'photoData']);
+const slim = d => JSON.parse(JSON.stringify(d, (k, v) => (HEAVY.has(k) ? '[omis]' : v)));
+const encPhone = v => Array.isArray(v) ? (v.some(Array.isArray) ? { __a: JSON.stringify(v) } : v.map(encPhone)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, encPhone(x)])) : v;
+const toMs = s => { if (s == null || s === '') return null; if (typeof s === 'number') return s; const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T12:00:00Z' : s); return isNaN(d) ? null : d.getTime(); };
+const docDate = d => typeof d.date === 'number' ? new Date(d.date).toISOString().slice(0, 10) : (d.date || d.month || '');
+const collOf = name => { const c = COLLS[name]; if (!c) throw new Error('Collection inconnue : ' + name + ' (choix : ' + COLL_ENUM.join(', ') + ')'); return c; };
+const FORBIDDEN_IPHONE = new Set(['id']);
+
+async function orgId(fs) { const o = await fs.get('mac/org'); return o && o.organizationId || null; }
+function macPrepare(name, data) {
+  const out = { ...data };
+  if (name === 'clients' && (out.name !== undefined || out.civility !== undefined)) {
+    const n = normClientName(out.name || '', out.civility);
+    if (out.name !== undefined) out.name = n.name || out.name;
+    out.civility = n.civility || out.civility || '';
+  }
+  if (name === 'factures_devis') {
+    if (out.date !== undefined) out.date = toMs(out.date);
+    if (out.dueDate !== undefined) out.dueDate = toMs(out.dueDate);
+    delete out.number; delete out.total; delete out.subTotal; delete out.taxTotal;
+  }
+  return out;
+}
+
+const GENERIC_TOOLS = [
+  { name: 'decrire_donnees', description: 'Explique les collections de Tournée et leurs champs (à lire avant creer ou modifier).', inputSchema: { type: 'object', properties: {} } },
+  {
+    name: 'lister', description: 'Liste les éléments d’une collection de Tournée (iPhone et Mac), du plus récent au plus ancien, avec recherche texte et filtre de dates.',
+    inputSchema: { type: 'object', required: ['collection'], properties: { collection: { type: 'string', enum: COLL_ENUM }, recherche: { type: 'string' }, depuis: { type: 'string', description: 'AAAA-MM-JJ' }, jusqu_a: { type: 'string', description: 'AAAA-MM-JJ' }, limite: { type: 'integer', description: 'Défaut 50, max 300' }, inclure_archives: { type: 'boolean' } } }
+  },
+  { name: 'lire', description: 'Lit un élément complet par son identifiant.', inputSchema: { type: 'object', required: ['collection', 'id'], properties: { collection: { type: 'string', enum: COLL_ENUM }, id: { type: 'string' } } } },
+  {
+    name: 'creer', description: 'Crée un élément (fiche, ligne à facturer, besoin, produit, client Mac, facture ou devis Mac en brouillon, prestation…). Voir decrire_donnees pour les champs.',
+    inputSchema: { type: 'object', required: ['collection', 'donnees'], properties: { collection: { type: 'string', enum: COLL_ENUM }, donnees: { type: 'object' } } }
+  },
+  {
+    name: 'modifier', description: 'Modifie des champs d’un élément existant (seuls les champs donnés changent). Demande l’accord de l’utilisateur avant toute modification importante (prix, facture, suppression de données).',
+    inputSchema: { type: 'object', required: ['collection', 'id', 'champs'], properties: { collection: { type: 'string', enum: COLL_ENUM }, id: { type: 'string' }, champs: { type: 'object' } } }
+  },
+  {
+    name: 'supprimer', description: 'Supprime un élément. Fiches : archivées (active = false) plutôt que supprimées. Factures émises : refusé (faire un avoir). Toujours avec l’accord explicite de l’utilisateur.',
+    inputSchema: { type: 'object', required: ['collection', 'id'], properties: { collection: { type: 'string', enum: COLL_ENUM }, id: { type: 'string' } } }
+  },
+];
+
+async function runGeneric(name, a, env) {
+  const fs = fsApi(env);
+  if (name === 'decrire_donnees') return { collections: Object.fromEntries(Object.entries(COLLS).map(([k, v]) => [k, v.label])), champs: SCHEMA_TEXT };
+  const c = collOf(a.collection);
+  if (name === 'lister') {
+    let list = await fs.list(c.col);
+    const org = c.side === 'mac' ? await orgId(fs) : null;
+    list = list.filter(d => !d.deleted && (!org || !d.organizationId || d.organizationId === org));
+    if (!a.inclure_archives) list = list.filter(d => d.active !== false && !d.archived && !d.demo);
+    const q = norm(a.recherche);
+    if (q) list = list.filter(d => q.split(' ').every(w => norm(JSON.stringify(slim(d))).includes(w)));
+    if (a.depuis) list = list.filter(d => !docDate(d) || docDate(d) >= a.depuis.slice(0, docDate(d).length));
+    if (a.jusqu_a) list = list.filter(d => !docDate(d) || docDate(d) <= a.jusqu_a.slice(0, docDate(d).length));
+    list.sort((x, y) => String(docDate(y) || y.updatedAt || y.createdAt || '').localeCompare(String(docDate(x) || x.updatedAt || x.createdAt || '')));
+    const lim = Math.min(300, Math.max(1, a.limite || 50));
+    return { collection: a.collection, nombre: list.length, elements: list.slice(0, lim).map(slim) };
+  }
+  if (!a.id && name !== 'creer') throw new Error('Identifiant manquant.');
+  const path = id => `${c.col}/${id}`;
+  if (name === 'lire') { const d = await fs.get(path(a.id)); if (!d) throw new Error('Introuvable.'); return slim(d); }
+  if (name === 'creer') {
+    const id = newId(), data = a.donnees || {};
+    if (c.side === 'iphone') {
+      const doc = { ...data };
+      FORBIDDEN_IPHONE.forEach(k => delete doc[k]);
+      if (a.collection === 'fiches') Object.assign(doc, { active: doc.active !== false, name: normClientName(doc.name || '').full || doc.name || 'Client', freqByMonth: Array.isArray(doc.freqByMonth) && doc.freqByMonth.length === 12 ? doc.freqByMonth : Array(12).fill(0), prefDays: doc.prefDays || [], duration: doc.duration || 45, dims: doc.dims || {}, access: doc.access || {}, equipment: doc.equipment || [], createdAt: Date.now(), incomplete: doc.volume ? false : true });
+      if (a.collection === 'lignes' && doc.date && !doc.month) doc.month = String(doc.date).slice(0, 7);
+      if (!doc.createdAt) doc.createdAt = Date.now();
+      doc.from = 'claude';
+      await fs.set(path(id), encPhone(doc));
+      return { id, collection: a.collection, cree: slim(doc) };
+    }
+    const org = await orgId(fs);
+    if (!org) throw new Error('Tournée Mac n’a pas encore copié ses réglages.');
+    const doc = { ...macPrepare(a.collection, data), organizationId: org, by: 'claude', updatedAt: new Date().toISOString() };
+    if (a.collection === 'factures_devis') { doc.kind = doc.kind === 'quote' ? 'quote' : 'invoice'; doc.state = 'draft'; if (!doc.clientId) throw new Error('clientId obligatoire (client de la collection « clients »).'); if (!doc.date) doc.date = Date.now(); }
+    await fs.set(path(id), doc);
+    return { id, collection: a.collection, cree: slim(doc), note: 'Sera ajouté à Tournée Mac à sa prochaine ouverture' + (a.collection === 'factures_devis' && doc.kind === 'invoice' ? ' (numéro attribué par le Mac).' : '.') };
+  }
+  const cur = await fs.get(path(a.id));
+  if (!cur || cur.deleted) throw new Error('Introuvable.');
+  if (name === 'modifier') {
+    const ch = { ...(a.champs || {}) };
+    delete ch.id;
+    if (c.side === 'iphone') {
+      if (a.collection === 'fiches' && ch.name) ch.name = normClientName(ch.name).full || ch.name;
+      const enc = encPhone(ch);
+      await fs.merge(path(a.id), enc);
+      return { id: a.id, collection: a.collection, modifie: Object.keys(ch) };
+    }
+    if (a.collection === 'factures_devis' && cur.kind === 'invoice' && cur.state && cur.state !== 'draft') {
+      const keys = Object.keys(ch).filter(k => k !== 'state');
+      if (keys.length) throw new Error('Facture émise (' + cur.number + ') : seul l’état peut changer (ex. « paid »). Pour corriger, faire un avoir.');
+    }
+    const { id: _i, syncError: _e, syncErrorAt: _t, appliedFrom: _f, ...base } = cur;
+    const doc = { ...base, ...macPrepare(a.collection, ch), by: 'claude', updatedAt: new Date().toISOString() };
+    await fs.set(path(a.id), doc);
+    return { id: a.id, collection: a.collection, modifie: Object.keys(ch), note: 'Appliqué par Tournée Mac à sa prochaine ouverture.' };
+  }
+  if (name === 'supprimer') {
+    if (c.side === 'iphone') {
+      if (a.collection === 'fiches') { await fs.merge(path(a.id), { active: false }); return { id: a.id, archive: true, note: 'Fiche archivée (active = false), pas supprimée.' }; }
+      await fs.del(path(a.id));
+      return { id: a.id, supprime: true };
+    }
+    if (a.collection === 'factures_devis' && cur.kind === 'invoice' && cur.state && cur.state !== 'draft') throw new Error('Facture émise : suppression interdite. Faire un avoir.');
+    await fs.set(path(a.id), { organizationId: cur.organizationId || null, deleted: true, by: 'claude', updatedAt: new Date().toISOString() });
+    return { id: a.id, supprime: true, note: 'Supprimé dans Tournée Mac à sa prochaine ouverture (refusé si le client a des factures).' };
+  }
+  throw new Error('Outil inconnu : ' + name);
+}
+
 // ---------- Protocole MCP (HTTP « streamable », réponses JSON) ----------
 const json = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json', ...extra } });
 async function handleRpc(msg, env, origin) {
@@ -450,12 +597,13 @@ async function handleRpc(msg, env, origin) {
   const err = (code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
   if (!method) return err(-32600, 'Requête invalide');
   if (id === undefined || id === null || String(method).startsWith('notifications/')) return null; // notification : pas de réponse
-  if (method === 'initialize') return ok({ protocolVersion: (params && params.protocolVersion) || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'tournee', title: 'Tournée', version: '1.0.0' }, instructions: 'Tournée (piscinier) : chercher_clients et lister_prestations pour préparer, creer_devis pour créer un devis numéroté. Ne jamais envoyer un devis au client sans l’accord explicite de l’utilisateur.' });
+  if (method === 'initialize') return ok({ protocolVersion: (params && params.protocolVersion) || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'tournee', title: 'Tournée', version: '1.0.0' }, instructions: 'Tournée (pisciniste) : contrôle complet des données de l’appli iPhone (fiches, agenda, passages, besoins, produits, lignes à facturer, devis) et de la base partagée de Tournée Mac (clients, factures, devis, prestations). Lire decrire_donnees avant creer/modifier. Noms des clients : « M. NOM Prénom ». Demander l’accord de l’utilisateur avant toute modification importante ou suppression, et avant tout envoi à un client. Une facture émise ne se modifie pas (avoir).' });
   if (method === 'ping') return ok({});
-  if (method === 'tools/list') return ok({ tools: TOOLS });
+  if (method === 'tools/list') return ok({ tools: [...TOOLS, ...GENERIC_TOOLS] });
   if (method === 'tools/call') {
     try {
-      const out = await runTool(params && params.name, (params && params.arguments) || {}, env, origin);
+      const nm = params && params.name, args = (params && params.arguments) || {};
+      const out = GENERIC_TOOLS.some(t => t.name === nm) ? await runGeneric(nm, args, env) : await runTool(nm, args, env, origin);
       return ok({ content: [{ type: 'text', text: JSON.stringify(out, null, 1) }], structuredContent: out });
     } catch (e) {
       return ok({ content: [{ type: 'text', text: 'Erreur : ' + (e && e.message || e) }], isError: true });
@@ -473,12 +621,99 @@ async function safeEq(a, b) {
   return r === 0;
 }
 
+// ---------- Connexion OAuth (Claude) ----------
+// Sans base de données : identifiants clients, codes et jetons sont signés (HMAC, clé dérivée de MCP_TOKEN).
+const API_KEY = 'AIzaSyDvG1t3IAzbsNyVKGy9-XkX6-LEnmv6eJ8'; // clé web publique de Firebase (déjà dans l'appli iPhone)
+const enc8 = s => new TextEncoder().encode(s);
+async function sign(env, obj) {
+  const body = b64urlStr(JSON.stringify(obj));
+  const key = await crypto.subtle.importKey('raw', enc8('oauth:' + env.MCP_TOKEN), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return body + '.' + b64url(await crypto.subtle.sign('HMAC', key, enc8(body)));
+}
+async function unsign(env, tok) {
+  const [body, sig] = String(tok || '').split('.');
+  if (!body || !sig) return null;
+  const key = await crypto.subtle.importKey('raw', enc8('oauth:' + env.MCP_TOKEN), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const good = b64url(await crypto.subtle.sign('HMAC', key, enc8(body)));
+  if (!(await safeEq(good, sig))) return null;
+  try {
+    const o = JSON.parse(new TextDecoder().decode(b64bytes(body.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((body.length + 3) % 4))));
+    if (o.exp && o.exp < Math.floor(Date.now() / 1000)) return null;
+    return o;
+  } catch { return null; }
+}
+const nowS = () => Math.floor(Date.now() / 1000);
+const htmlEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const loginPage = (params, error) => new Response(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tournée · Autoriser Claude</title>
+<style>:root{color-scheme:light dark;--bg:#fff;--fg:#17191C;--muted:#62666D;--surface:#F4F5F7;--line:#DDE0E4;--bad:#C62828}@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#F2F3F5;--muted:#9DA1A8;--surface:#141517;--line:#2C2F33;--bad:#FF6B6B}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:24px max(16px,env(safe-area-inset-left))}
+main{width:100%;max-width:380px;display:grid;gap:18px}h1{font-size:28px;letter-spacing:-.025em;margin:0}p{margin:0;color:var(--muted)}
+form{display:grid;gap:12px}label{display:grid;gap:6px;font-size:14px;color:var(--muted)}input{font:inherit;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{font:inherit;font-weight:600;padding:13px;border-radius:999px;border:0;background:var(--fg);color:var(--bg);cursor:pointer}.err{color:var(--bad);background:var(--surface);padding:10px 12px;border-radius:12px}</style></head>
+<body><main><h1>Tournée</h1><p>Claude demande l’accès complet à tes données Tournée (fiches, agenda, facturation, devis). Connecte-toi avec ton compte Tournée pour l’autoriser.</p>
+${error ? `<p class="err">${htmlEsc(error)}</p>` : ''}
+<form method="post" action="/authorize">${Object.entries(params).map(([k, v]) => `<input type="hidden" name="${htmlEsc(k)}" value="${htmlEsc(v)}">`).join('')}
+<label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+<label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit">Autoriser Claude</button></form></main></body></html>`, { status: error ? 401 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
+const AUTH_KEYS = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
+
+async function oauth(req, env, url) {
+  const origin = url.origin, p = url.pathname;
+  if (p.startsWith('/.well-known/oauth-protected-resource')) return json({ resource: origin + '/mcp', authorization_servers: [origin], bearer_methods_supported: ['header'], resource_name: 'Tournée' });
+  if (p === '/.well-known/oauth-authorization-server' || p === '/.well-known/openid-configuration') return json({ issuer: origin, authorization_endpoint: origin + '/authorize', token_endpoint: origin + '/token', registration_endpoint: origin + '/register', response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: ['tournee'] });
+  if (p === '/register' && req.method === 'POST') {
+    let b = {}; try { b = await req.json(); } catch { }
+    const uris = (Array.isArray(b.redirect_uris) ? b.redirect_uris : []).filter(u => /^https:\/\//.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u));
+    if (!uris.length) return json({ error: 'invalid_redirect_uri' }, 400);
+    const client_id = await sign(env, { k: 'client', r: uris, n: String(b.client_name || '').slice(0, 80) });
+    return json({ client_id, client_name: b.client_name || 'Claude', redirect_uris: uris, token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], client_id_issued_at: nowS() }, 201);
+  }
+  if (p === '/authorize') {
+    const src = req.method === 'POST' ? new URLSearchParams(await req.text()) : url.searchParams;
+    const params = Object.fromEntries(AUTH_KEYS.map(k => [k, src.get(k) || '']).filter(([, v]) => v));
+    const client = await unsign(env, params.client_id);
+    if (!client || client.k !== 'client' || !client.r.includes(params.redirect_uri)) return new Response('Application non reconnue (client_id ou redirect_uri).', { status: 400 });
+    if (params.response_type !== 'code' || params.code_challenge_method !== 'S256' || !params.code_challenge) return new Response('Requête OAuth invalide (PKCE S256 requis).', { status: 400 });
+    if (req.method !== 'POST') return loginPage(params);
+    const email = src.get('email') || '', password = src.get('password') || '';
+    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: false }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.localId) return loginPage(params, 'E-mail ou mot de passe incorrect.');
+    if (j.localId !== env.USER_UID) return loginPage(params, 'Ce compte n’a pas accès à ce connecteur.');
+    const code = await sign(env, { k: 'code', c: params.client_id, r: params.redirect_uri, cc: params.code_challenge, u: j.localId, exp: nowS() + 300 });
+    const to = new URL(params.redirect_uri); to.searchParams.set('code', code); if (params.state) to.searchParams.set('state', params.state);
+    return Response.redirect(to.toString(), 302);
+  }
+  if (p === '/token' && req.method === 'POST') {
+    const ct = req.headers.get('content-type') || '';
+    const f = ct.includes('json') ? new URLSearchParams(Object.entries(await req.json().catch(() => ({})))) : new URLSearchParams(await req.text());
+    const issue = async (u, c) => json({ access_token: await sign(env, { k: 'access', u, exp: nowS() + 86400 }), token_type: 'Bearer', expires_in: 86400, refresh_token: await sign(env, { k: 'refresh', u, c, exp: nowS() + 90 * 86400 }), scope: 'tournee' }, 200, { 'Cache-Control': 'no-store' });
+    if (f.get('grant_type') === 'authorization_code') {
+      const code = await unsign(env, f.get('code'));
+      if (!code || code.k !== 'code' || code.r !== f.get('redirect_uri') || (f.get('client_id') && code.c !== f.get('client_id'))) return json({ error: 'invalid_grant' }, 400);
+      const ver = f.get('code_verifier') || '';
+      const dig = b64url(await crypto.subtle.digest('SHA-256', enc8(ver)));
+      if (!(await safeEq(dig, code.cc))) return json({ error: 'invalid_grant', error_description: 'PKCE' }, 400);
+      return issue(code.u, code.c);
+    }
+    if (f.get('grant_type') === 'refresh_token') {
+      const rt = await unsign(env, f.get('refresh_token'));
+      if (!rt || rt.k !== 'refresh' || rt.u !== env.USER_UID) return json({ error: 'invalid_grant' }, 400);
+      return issue(rt.u, rt.c);
+    }
+    return json({ error: 'unsupported_grant_type' }, 400);
+  }
+  return null;
+}
+
 export default {
   async fetch(req, env0) {
     // Jeton nettoyé : un copier-coller peut ajouter un retour à la ligne ou des espaces
     const env = { ...env0, MCP_TOKEN: String(env0.MCP_TOKEN || '').trim() };
     const url = new URL(req.url), origin = url.origin;
     if (!env.MCP_TOKEN || env.MCP_TOKEN.length < 24 || !env.FIREBASE_SA || !env.USER_UID) return new Response('Connecteur Tournée : configuration incomplète (MCP_TOKEN, FIREBASE_SA, USER_UID).', { status: 500 });
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'pdf' && parts[1] && req.method === 'GET') {
       const id = decodeURIComponent(parts[1]);
@@ -492,7 +727,12 @@ export default {
         return new Response(blob, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'private, no-store' } });
       } catch (e) { return new Response('Erreur : ' + (e && e.message || e), { status: 500 }); }
     }
-    if (parts[0] === 'mcp' && (await safeEq(decodeURIComponent(parts[1] || '').trim(), env.MCP_TOKEN))) {
+    const o = await oauth(req, env, url);
+    if (o) return o;
+    if (url.pathname === '/mcp') {
+      const auth = req.headers.get('authorization') || '';
+      const tok = await unsign(env, auth.replace(/^Bearer\s+/i, ''));
+      if (!tok || tok.k !== 'access' || tok.u !== env.USER_UID) return new Response(JSON.stringify({ error: 'invalid_token' }), { status: 401, headers: { 'Content-Type': 'application/json', 'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` } });
       if (req.method === 'GET') return new Response('Méthode non prise en charge', { status: 405, headers: { Allow: 'POST' } });
       if (req.method === 'DELETE') return new Response(null, { status: 204 });
       if (req.method !== 'POST') return new Response('Méthode non prise en charge', { status: 405 });
@@ -501,6 +741,7 @@ export default {
       const out = await handleRpc(body, env, origin);
       return out ? json(out) : new Response(null, { status: 202 });
     }
+    if (parts[0] === 'mcp') return new Response('Adresse remplacée : utilise https://' + url.host + '/mcp (connexion par compte Tournée).', { status: 410 });
     if (url.pathname === '/') return new Response('Connecteur Tournée en ligne.', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     return new Response('Introuvable', { status: 404 });
   }
