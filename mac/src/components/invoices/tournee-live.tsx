@@ -174,13 +174,16 @@ const TourneeLive = ({ onPrepare }: { onPrepare: (month: string) => void }) => {
           dataSource={summary.recent}
           renderItem={(item) => (
             <List.Item style={{ paddingInline: 0 }}>
-              <Text>
-                <Text type="secondary" style={{ display: "inline-block", minWidth: 90 }}>
+              {/* Une ligne par passage : date à largeur fixe, nom jamais coupé (« … » si trop long) */}
+              <div style={{ display: "flex", alignItems: "baseline", gap: 12, width: "100%", minWidth: 0 }}>
+                <Text type="secondary" style={{ flex: "0 0 96px", whiteSpace: "nowrap" }}>
                   {shortDay(item.date)}
                 </Text>
-                <Text strong>{item.client}</Text>
-                {item.label ? ` · ${item.label}` : ""}
-              </Text>
+                <Text ellipsis={{ tooltip: true }} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap" }}>
+                  <Text strong>{item.client}</Text>
+                  {item.label ? ` · ${item.label}` : ""}
+                </Text>
+              </div>
             </List.Item>
           )}
         />
