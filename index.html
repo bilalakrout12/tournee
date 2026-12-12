@@ -1106,7 +1106,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.18.0';
+const APP_VERSION = '1.18.1';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -3516,14 +3516,15 @@ const PdfDoc = (() => {
 
 const QUOTE_FREQ = { weekly: '1 fois par semaine', biweekly: '1 fois toutes les 2 semaines', monthly: '1 fois par mois', custom: 'Autre (texte libre)…' };
 const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+// Périodes des devis d’entretien : mois seuls, l’année est ignorée (le devis vaut chaque année).
+// Stockées « AAAA-MM » (2000, ou 2001 pour une fin qui passe le 1er janvier) pour rester compatibles.
+const monthIdx = v => { const m = /^(?:\d{4}-)?(\d{1,2})$/.exec(String(v ?? '').trim().slice(0, 7)); if (!m) return null; const i = +m[1] - 1; return i >= 0 && i <= 11 ? i : null; };
+const makePeriod = (a, b = a) => { const mm = m => String(m + 1).padStart(2, '0'); return ['2000-' + mm(a), (b < a ? '2001-' : '2000-') + mm(b)]; };
+function periodMonths(p) { const a = monthIdx(p && p[0]); if (a == null) return []; const b = monthIdx(p[1]) ?? a, out = [a]; for (let m = a; m !== b;) out.push(m = (m + 1) % 12); return out; }
 function quotePeriod(p) {
-  if (!p || !p[0]) return '';
-  const pm = v => { const m = /^(\d{4})-(\d{2})/.exec(v || ''); return m ? { y: +m[1], m: +m[2] - 1 } : null; };
-  const a = pm(p[0]), b = pm(p[1]) || a; if (!a || !b) return '';
-  const an = MONTHS_FR[a.m], bn = MONTHS_FR[b.m], from = w => (/^[aeiouyéèêàâîôû]/i.test(w) ? `D'${w}` : `De ${w}`);
-  if (a.y === b.y && a.m === b.m) return an[0].toUpperCase() + an.slice(1) + ' ' + a.y;
-  if (a.y === b.y) return `${from(an)} à ${bn} ${b.y}`;
-  return `${from(an)} ${a.y} à ${bn} ${b.y}`;
+  const a = monthIdx(p && p[0]); if (a == null) return '';
+  const b = monthIdx(p[1]) ?? a, an = MONTHS_FR[a], from = w => (/^[aeiouyéèêàâîôû]/i.test(w) ? `D'${w}` : `De ${w}`);
+  return a === b ? an[0].toUpperCase() + an.slice(1) : `${from(an)} à ${MONTHS_FR[b]}`;
 }
 const quoteFreq = r => r.frequency === 'custom' ? (r.custom || '').trim() : (QUOTE_FREQ[r.frequency] || '');
 const quoteItems = t => String(t || '').split('\n').map(s => s.replace(/^\s*[-•·*–]\s*/, '').trim()).filter(Boolean);
@@ -3659,7 +3660,8 @@ function openQuote() {
   const clients = ((S.mac.clients || {}).list || []).filter(c => c.name).slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const dt = today(), valid = (() => { const x = new Date(dt + 'T12:00:00'); x.setDate(x.getDate() + 30); return x.toISOString().slice(0, 10); })();
   const freqOpts = v => Object.entries(QUOTE_FREQ).map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
-  const schedRow = (r = { frequency: 'weekly' }) => `<div class="qsched" data-row><div class="grid2"><label class="f"><span>De</span><input type="month" data-q="from" value="${esc((r.period || [])[0] || '')}"></label><label class="f"><span>À</span><input type="month" data-q="to" value="${esc((r.period || [])[1] || '')}"></label></div><div class="qsched-f"><label class="f" style="flex:1"><span>Fréquence</span><select data-q="freq">${freqOpts(r.frequency)}</select></label><button type="button" class="icon-btn" data-q="del" aria-label="Retirer la ligne">${ICON.x}</button></div><label class="f" data-q="customwrap" ${r.frequency === 'custom' ? '' : 'hidden'}><span>Fréquence (texte)</span><input data-q="custom" value="${esc(r.custom || '')}"></label></div>`;
+  const monthOpts = (v, none) => `<option value="">${none}</option>` + MONTHS_FR.map((n, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${n[0].toUpperCase() + n.slice(1)}</option>`).join('');
+  const schedRow = (r = { frequency: 'weekly' }) => `<div class="qsched" data-row><div class="grid2"><label class="f"><span>De</span><select data-q="from">${monthOpts(monthIdx((r.period || [])[0]), '—')}</select></label><label class="f"><span>À</span><select data-q="to">${monthOpts(monthIdx((r.period || [])[1]) ?? monthIdx((r.period || [])[0]), '—')}</select></label></div><div class="qsched-f"><label class="f" style="flex:1"><span>Fréquence</span><select data-q="freq">${freqOpts(r.frequency)}</select></label><button type="button" class="icon-btn" data-q="del" aria-label="Retirer la ligne">${ICON.x}</button></div><label class="f" data-q="customwrap" ${r.frequency === 'custom' ? '' : 'hidden'}><span>Fréquence (texte)</span><input data-q="custom" value="${esc(r.custom || '')}"></label></div>`;
   const el = openSheet({
     title: 'Nouveau devis',
     html: `<form class="form" id="qform" novalidate>
@@ -3714,7 +3716,7 @@ function openQuote() {
     const date = f.elements.date.value || dt, n = quoteNumberFor(org, date, pendingQuotes(org));
     const schedule = [...el.querySelectorAll('[data-row]')].map(r => {
       const from = r.querySelector('[data-q="from"]').value, to = r.querySelector('[data-q="to"]').value, fr = r.querySelector('[data-q="freq"]').value;
-      return { ...(from ? { period: [from, to || from] } : {}), frequency: fr, ...(fr === 'custom' ? { custom: r.querySelector('[data-q="custom"]').value.trim() } : {}) };
+      return { ...(from !== '' ? { period: makePeriod(+from, to !== '' ? +to : +from) } : {}), frequency: fr, ...(fr === 'custom' ? { custom: r.querySelector('[data-q="custom"]').value.trim() } : {}) };
     });
     const q = {
       organizationId: org.organizationId, number: n.number, counter: n.counter, date, validUntil: f.elements.valid.value || null,
@@ -3825,10 +3827,8 @@ function freqFromSchedule(schedule) {
   const out = Array(12).fill(null), rows = (schedule || []).filter(r => r && F[r.frequency] != null);
   rows.forEach(r => {
     const f = F[r.frequency];
-    if (!r.period || !r.period[0]) { for (let i = 0; i < 12; i++) if (out[i] == null) out[i] = f; return; }
-    const [a, b] = [r.period[0], r.period[1] || r.period[0]];
-    let y = +a.slice(0, 4), m = +a.slice(5, 7); const ye = +b.slice(0, 4), me = +b.slice(5, 7);
-    for (let guard = 0; guard < 24 && (y < ye || (y === ye && m <= me)); guard++) { out[m - 1] = f; m++; if (m > 12) { m = 1; y++; } }
+    if (monthIdx(r.period && r.period[0]) == null) { for (let i = 0; i < 12; i++) if (out[i] == null) out[i] = f; return; }
+    periodMonths(r.period).forEach(m => { out[m] = f; });
   });
   return out.map(x => x == null ? 0 : x);
 }

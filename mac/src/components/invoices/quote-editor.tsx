@@ -1,14 +1,49 @@
-import { Button, Card, Col, DatePicker, Form, Input, InputNumber, Row, Select, Space, Typography } from "antd";
+import { Button, Card, Col, Form, Input, InputNumber, Row, Select, Space, Typography } from "antd";
 import type { FormInstance } from "antd";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import dayjs from "dayjs";
 import find from "lodash/find";
 
 import { priceForClient, type ClientPrices, type Service } from "src/atoms/service";
-import { FREQUENCY_OPTIONS } from "src/utils/quote";
+import { FREQUENCY_OPTIONS, MONTH_OPTIONS, makePeriod, monthIndex } from "src/utils/quote";
 import { PASSAGES_SEPARATOR } from "src/utils/passages";
 
 const { Text } = Typography;
+
+/** Période en mois seuls (de / à), sans année : le devis vaut chaque année */
+const MonthRange = ({
+  value,
+  onChange,
+}: {
+  value?: [string, string];
+  onChange?: (value: [string, string] | undefined) => void;
+}) => {
+  const start = monthIndex(value?.[0]);
+  const end = monthIndex(value?.[1]) ?? start;
+  const set = (nextStart: number | null | undefined, nextEnd: number | null | undefined) => {
+    if (nextStart == null) return onChange?.(undefined);
+    onChange?.(makePeriod(nextStart, nextEnd ?? nextStart));
+  };
+  return (
+    <Space.Compact style={{ width: "100%" }}>
+      <Select
+        allowClear
+        placeholder="De (mois)"
+        style={{ width: "50%" }}
+        options={MONTH_OPTIONS}
+        value={start ?? undefined}
+        onChange={(m) => set(m, end ?? m)}
+      />
+      <Select
+        placeholder="À (mois)"
+        style={{ width: "50%" }}
+        options={MONTH_OPTIONS}
+        value={end ?? undefined}
+        disabled={start == null}
+        onChange={(m) => set(start, m)}
+      />
+    </Space.Compact>
+  );
+};
 
 type Props = {
   form: FormInstance;
@@ -116,21 +151,8 @@ const QuoteEditor = ({ form, services, clientPrices }: Props) => {
               {fields.map((field) => (
                 <Row gutter={12} key={field.key} align="top">
                   <Col span={10}>
-                    <Form.Item
-                      name={[field.name, "period"]}
-                      getValueProps={(value?: [string, string]) => ({
-                        value: value ? [dayjs(value[0]), dayjs(value[1])] : undefined,
-                      })}
-                      normalize={(value?: [dayjs.Dayjs, dayjs.Dayjs] | null) =>
-                        value ? [value[0].format("YYYY-MM"), value[1].format("YYYY-MM")] : undefined
-                      }
-                    >
-                      <DatePicker.RangePicker
-                        picker="month"
-                        format="MMMM YYYY"
-                        placeholder={["De (mois)", "À (mois)"]}
-                        style={{ width: "100%" }}
-                      />
+                    <Form.Item name={[field.name, "period"]}>
+                      <MonthRange />
                     </Form.Item>
                   </Col>
                   <Col span={12}>

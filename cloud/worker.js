@@ -81,14 +81,15 @@ const PdfDoc = (() => {
 
 const QUOTE_FREQ = { weekly: '1 fois par semaine', biweekly: '1 fois toutes les 2 semaines', monthly: '1 fois par mois', custom: 'Autre (texte libre)…' };
 const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+// Périodes des devis d’entretien : mois seuls, l’année est ignorée (le devis vaut chaque année).
+// Stockées « AAAA-MM » (2000, ou 2001 pour une fin qui passe le 1er janvier) pour rester compatibles.
+const monthIdx = v => { const m = /^(?:\d{4}-)?(\d{1,2})$/.exec(String(v ?? '').trim().slice(0, 7)); if (!m) return null; const i = +m[1] - 1; return i >= 0 && i <= 11 ? i : null; };
+const makePeriod = (a, b = a) => { const mm = m => String(m + 1).padStart(2, '0'); return ['2000-' + mm(a), (b < a ? '2001-' : '2000-') + mm(b)]; };
+function periodMonths(p) { const a = monthIdx(p && p[0]); if (a == null) return []; const b = monthIdx(p[1]) ?? a, out = [a]; for (let m = a; m !== b;) out.push(m = (m + 1) % 12); return out; }
 function quotePeriod(p) {
-  if (!p || !p[0]) return '';
-  const pm = v => { const m = /^(\d{4})-(\d{2})/.exec(v || ''); return m ? { y: +m[1], m: +m[2] - 1 } : null; };
-  const a = pm(p[0]), b = pm(p[1]) || a; if (!a || !b) return '';
-  const an = MONTHS_FR[a.m], bn = MONTHS_FR[b.m], from = w => (/^[aeiouyéèêàâîôû]/i.test(w) ? `D'${w}` : `De ${w}`);
-  if (a.y === b.y && a.m === b.m) return an[0].toUpperCase() + an.slice(1) + ' ' + a.y;
-  if (a.y === b.y) return `${from(an)} à ${bn} ${b.y}`;
-  return `${from(an)} ${a.y} à ${bn} ${b.y}`;
+  const a = monthIdx(p && p[0]); if (a == null) return '';
+  const b = monthIdx(p[1]) ?? a, an = MONTHS_FR[a], from = w => (/^[aeiouyéèêàâîôû]/i.test(w) ? `D'${w}` : `De ${w}`);
+  return a === b ? an[0].toUpperCase() + an.slice(1) : `${from(an)} à ${MONTHS_FR[b]}`;
 }
 const quoteFreq = r => r.frequency === 'custom' ? (r.custom || '').trim() : (QUOTE_FREQ[r.frequency] || '');
 const quoteItems = t => String(t || '').split('\n').map(s => s.replace(/^\s*[-•·*–]\s*/, '').trim()).filter(Boolean);
@@ -361,7 +362,7 @@ const TOOLS = [
         prix_par_passage: { type: 'number', description: 'Prix par passage en euros' },
         planning: {
           type: 'array', description: 'Périodes et fréquences de passage',
-          items: { type: 'object', properties: { debut: { type: 'string', description: 'Mois AAAA-MM' }, fin: { type: 'string', description: 'Mois AAAA-MM' }, frequence: { type: 'string', enum: FREQ_ENUM, description: 'weekly = 1 fois par semaine, biweekly = toutes les 2 semaines, monthly = 1 fois par mois, custom = texte libre' }, frequence_texte: { type: 'string' } } }
+          items: { type: 'object', properties: { debut: { type: 'string', description: 'Mois de début, 1 à 12 (l’année est ignorée : le devis vaut chaque année)' }, fin: { type: 'string', description: 'Mois de fin, 1 à 12 ; avant le début = passe par janvier (ex. 10 → 3)' }, frequence: { type: 'string', enum: FREQ_ENUM, description: 'weekly = 1 fois par semaine, biweekly = toutes les 2 semaines, monthly = 1 fois par mois, custom = texte libre' }, frequence_texte: { type: 'string' } } }
         },
         intitule: { type: 'string', description: 'Facultatif, ex. « Entretien de piscine – saison 2027 »' },
         date: { type: 'string', description: 'AAAA-MM-JJ, défaut : aujourd’hui' },
@@ -424,8 +425,8 @@ async function runTool(name, a, env, origin) {
     const n = quoteNumberFor(org, date, pending);
     const schedule = (a.planning || []).map(r => {
       const fr = FREQ_ENUM.includes(r.frequence) ? r.frequence : (r.frequence_texte ? 'custom' : 'weekly');
-      const ok = m => /^\d{4}-\d{2}$/.test(m || '');
-      return { ...(ok(r.debut) ? { period: [r.debut, ok(r.fin) ? r.fin : r.debut] } : {}), frequency: fr, ...(fr === 'custom' ? { custom: String(r.frequence_texte || '').trim() } : {}) };
+      const d = monthIdx(r.debut), e = monthIdx(r.fin);
+      return { ...(d != null ? { period: makePeriod(d, e ?? d) } : {}), frequency: fr, ...(fr === 'custom' ? { custom: String(r.frequence_texte || '').trim() } : {}) };
     });
     const q = {
       organizationId: org.organizationId, number: n.number, counter: n.counter, date, validUntil: addDays(date, Number.isInteger(a.validite_jours) ? a.validite_jours : 30),

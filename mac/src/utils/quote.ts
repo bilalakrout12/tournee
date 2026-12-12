@@ -5,7 +5,9 @@
 export type Frequency = "weekly" | "biweekly" | "monthly" | "custom";
 
 export type ScheduleRow = {
-  period?: [string, string]; // mois de début et de fin, "AAAA-MM"
+  // Mois de début et de fin, sans année : le devis vaut chaque année.
+  // Stocké en "AAAA-MM" pour rester lisible par les anciennes versions ; l'année est ignorée.
+  period?: [string, string];
   frequency?: Frequency;
   custom?: string; // texte libre quand frequency = "custom"
 };
@@ -40,34 +42,54 @@ const MONTHS = [
   "décembre",
 ];
 
-const parseMonth = (value?: string) => {
-  const match = /^(\d{4})-(\d{2})/.exec(value || "");
+/** Mois (0 à 11) d'une valeur "AAAA-MM", "MM" ou "M" ; null si illisible */
+export const monthIndex = (value?: string | number | null): number | null => {
+  const match = /^(?:\d{4}-)?(\d{1,2})$/.exec(String(value ?? "").trim().slice(0, 7));
   if (!match) return null;
-  const month = Number(match[2]) - 1;
-  if (month < 0 || month > 11) return null;
-  return { year: Number(match[1]), month };
+  const month = Number(match[1]) - 1;
+  return month >= 0 && month <= 11 ? month : null;
+};
+
+/**
+ * Période sans année, au format stocké. L'année n'a pas de sens : 2000, ou 2001 pour
+ * la fin quand la période passe par le 1er janvier (d'octobre à mars).
+ */
+export const makePeriod = (start: number, end: number = start): [string, string] => {
+  const mm = (m: number) => String(m + 1).padStart(2, "0");
+  return [`2000-${mm(start)}`, `${end < start ? 2001 : 2000}-${mm(end)}`];
+};
+
+export const MONTH_OPTIONS = MONTHS.map((name, index) => ({
+  value: index,
+  label: name.charAt(0).toUpperCase() + name.slice(1),
+}));
+
+/** Mois couverts par une période, dans l'ordre, en passant le 1er janvier si besoin */
+export const periodMonths = (period?: [string, string] | null): number[] => {
+  const start = monthIndex(period?.[0]);
+  if (start == null) return [];
+  const end = monthIndex(period?.[1]) ?? start;
+  const months = [start];
+  for (let m = start; m !== end; ) months.push((m = (m + 1) % 12));
+  return months;
 };
 
 // "de" devient "d'" devant une voyelle : d'avril, d'août, d'octobre
 const from = (word: string) => (/^[aeiouyéèêàâîôû]/i.test(word) ? `D'${word}` : `De ${word}`);
 
 /**
- * ["2027-05", "2027-09"] -> "De mai à septembre 2027"
- * ["2026-10", "2027-03"] -> "D'octobre 2026 à mars 2027"
- * ["2027-06", "2027-06"] -> "Juin 2027"
+ * Sans année (le devis vaut pour ces mois chaque année) :
+ * ["2000-05", "2000-09"] -> "De mai à septembre"
+ * ["2000-10", "2001-03"] -> "D'octobre à mars"
+ * ["2000-06", "2000-06"] -> "Juin"
  */
 export const formatPeriod = (period?: [string, string] | null): string => {
-  if (!period) return "";
-  const start = parseMonth(period[0]);
-  const end = parseMonth(period[1]) || start;
-  if (!start || !end) return "";
-  const startName = MONTHS[start.month];
-  const endName = MONTHS[end.month];
-  if (start.year === end.year && start.month === end.month) {
-    return `${startName.charAt(0).toUpperCase()}${startName.slice(1)} ${start.year}`;
-  }
-  if (start.year === end.year) return `${from(startName)} à ${endName} ${end.year}`;
-  return `${from(startName)} ${start.year} à ${endName} ${end.year}`;
+  const start = monthIndex(period?.[0]);
+  if (start == null) return "";
+  const end = monthIndex(period?.[1]) ?? start;
+  const startName = MONTHS[start];
+  if (start === end) return startName.charAt(0).toUpperCase() + startName.slice(1);
+  return `${from(startName)} à ${MONTHS[end]}`;
 };
 
 export const formatFrequency = (row: ScheduleRow): string => {
