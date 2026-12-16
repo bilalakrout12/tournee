@@ -148,9 +148,10 @@ describe('journée (schedule)', () => {
     assert.equal(r.rows[0].arrive, 756 - 45, 'arrivée = validation − durée');
     assert.equal(r.rows[0].depart, 756 - 45 - r.rows[0].travel, 'départ = arrivée − trajet');
     assert.equal(r.rows[0].real, true);
-    assert.equal(r.rows[1].depart, 760, 'le suivant part maintenant (pas avant la fin réelle)');
+    assert.equal(r.rows[1].depart, 756, 'le trajet suivant commence à la fin réelle');
+    assert.equal(r.rows[1].arrive, 760 + r.rows[1].travel, 'arrivée calculée depuis maintenant');
     const later = L.schedule(its, ST, '2026-06-10', { start: '09:00', nowMin: 700 });
-    assert.equal(later.rows[1].depart, 756, 'si on regarde plus tôt, il part à la fin réelle');
+    assert.equal(later.rows[1].arrive, 756 + later.rows[1].travel, 'si on regarde plus tôt, il part à la fin réelle');
   });
   test('passage validé plus vite que prévu : jamais avant le trajet depuis l’arrêt précédent', () => {
     const its = [{ ...items[0], done: true, doneAt: 600 }, { ...items[2], done: true, doneAt: 620 }];
@@ -158,6 +159,21 @@ describe('journée (schedule)', () => {
     assert.equal(r.rows[1].arrive, 600 + r.rows[1].travel, 'arrivée au plus tôt après le trajet');
     assert.equal(r.rows[1].leave, 620);
     assert.ok(r.rows.every(x => x.arrive <= x.leave && x.depart <= x.arrive));
+  });
+  test('durée réelle : arrivée GPS après la fin réelle du précédent, fin à la validation', () => {
+    // Précédent validé à 12 h 36 ; le suivant est validé à 14 h 06 → arrivée = 12 h 36 + trajet
+    const its = [{ ...items[0], done: true, doneAt: 756 }, { ...items[2], done: true, doneAt: 846 }];
+    const r = L.schedule(its, ST, '2026-06-10', { start: '09:00' });
+    assert.equal(r.rows[0].measured, false, 'premier passage du jour : arrivée inconnue, durée prévue');
+    assert.equal(r.rows[1].arrive, 756 + r.rows[1].travel);
+    assert.equal(r.rows[1].leave, 846);
+    assert.ok(Math.abs(r.rows[1].duration - (846 - 756 - r.rows[1].travel)) < 1e-9, 'durée réelle');
+    assert.equal(r.rows[1].measured, true);
+  });
+  test('après un passage validé, le trajet suivant part de sa fin (pas de trou jusqu’à maintenant)', () => {
+    const r = L.schedule([{ ...items[0], done: true, doneAt: 756 }, items[2]], ST, '2026-06-10', { start: '09:00', nowMin: 776 });
+    assert.equal(r.rows[1].depart, 756, 'le bloc trajet commence à la fin du passage validé');
+    assert.equal(r.rows[1].arrive, 776 + r.rows[1].travel, 'l’arrivée reste calculée depuis maintenant');
   });
   test('passage validé sans heure connue : place prévue, comme avant', () => {
     const r = L.schedule([{ ...items[0], done: true }], ST, '2026-06-10', { start: '09:00' });

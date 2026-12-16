@@ -121,8 +121,8 @@ describe('journée : passage validé', () => {
     const { rows } = await app.T((T, d) => T.scheduleFor(d).sch, today);
     assert.equal(rows[0].leave, 12 * 60 + 36, 'fin réelle = validation');
     assert.equal(rows[0].arrive, 12 * 60 - 4, 'arrivée déduite : 40 min avant');
-    assert.ok(rows[1].depart >= rows[0].leave, 'le suivant ne part pas avant la fin réelle');
-    assert.equal(rows[1].arrive, rows[1].depart + rows[1].travel);
+    assert.equal(rows[1].depart, rows[0].leave, 'le trajet suivant commence à la fin réelle (pas de trou)');
+    assert.ok(rows[1].arrive >= rows[0].leave + rows[1].travel - 1e-9, 'arrivée après le trajet, pas avant la fin réelle');
     noErrors(app);
     await app.close();
   });
