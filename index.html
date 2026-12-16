@@ -709,9 +709,17 @@ window.L = (() => {
       if (!it.gps) unknown++;
       const tmin = tr ? tr.min + (+st.stopOverhead || 0) : 0;
       if (tr) { kmT += tr.km; drive += tmin; legs++; if (live) { real++; delay += live.delay || 0; } }
-      const arrive = t + tmin, d = +it.duration || 40;
-      rows.push({ id: it.id, travel: tr ? tmin : null, km: tr ? tr.km : null, arrive, duration: d, leave: arrive + d, live: !!live, delay: live ? live.delay || 0 : 0, depart: t });
-      t = arrive + d; work += d; if (it.gps) pos = it.gps;
+      const d = +it.duration || 40;
+      let arrive = t + tmin, leave = arrive + d, depart = t;
+      if (it.done && it.doneAt != null) {
+        // Passage validé : la fin réelle est l'heure de validation ; l'arrivée est déduite
+        // (au plus tôt après le trajet depuis l'arrêt précédent), et la suite part de là
+        leave = it.doneAt;
+        arrive = t + tmin <= leave ? Math.max(leave - d, t + tmin) : leave - d;
+        depart = arrive - tmin;
+      }
+      rows.push({ id: it.id, travel: tr ? tmin : null, km: tr ? tr.km : null, arrive, duration: leave - arrive, leave, live: !!live, delay: live ? live.delay || 0 : 0, depart, real: it.done && it.doneAt != null });
+      t = leave; work += leave - arrive; if (it.gps) pos = it.gps;
     });
     let back = null;
     if (pos && st.startGps && items.length) { back = (opts.leg && opts.leg(pos, st.startGps, t)) || travel(pos, st.startGps, date, st); }
@@ -1104,7 +1112,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.18.4';
+const APP_VERSION = '1.18.5';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1975,10 +1983,17 @@ async function setDayStart(date, value) {
 }
 
 /* ========== PLANNING ========== */
+/** Heure (en minutes) à laquelle un passage de ce jour a été validé, sinon null */
+function doneMinute(s, date) {
+  if (s.status !== 'fait' || !s.visitId) return null;
+  const v = S.visits[s.visitId], d = v && v.at ? new Date(v.at) : null;
+  if (!d || isNaN(d) || L.ymd(d) !== date) return null;
+  return d.getHours() * 60 + d.getMinutes();
+}
 function scheduleFor(date) {
   const st = settings(), list = dayStops(date);
   const ds = dayStartFor(date), n = new Date();
-  const sch = L.schedule(list.map(s => { const p = S.pools[s.poolId]; return { id: s.id, gps: p && p.gps || null, duration: s.duration || (p && p.duration) || 40, done: s.status === 'fait' }; }), st, date,
+  const sch = L.schedule(list.map(s => { const p = S.pools[s.poolId]; return { id: s.id, gps: p && p.gps || null, duration: s.duration || (p && p.duration) || 40, done: s.status === 'fait', doneAt: doneMinute(s, date) }; }), st, date,
     { start: ds.set, nowMin: date === today() ? n.getHours() * 60 + n.getMinutes() : null, leg: (a, b, dep) => Route.get(a, b, date, dep) });
   return { list, sch };
 }
