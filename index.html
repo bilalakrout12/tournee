@@ -702,7 +702,9 @@ window.L = (() => {
   function schedule(items, st, date, opts = {}) {
     let t = toMin(opts.start || st.startTime), pos = st.startGps || null, kmT = 0, drive = 0, work = 0, unknown = 0, real = 0, legs = 0, delay = 0;
     const rows = [];
+    let prevReal = false; // l'arrêt précédent a une heure de fin réelle (passage validé)
     items.forEach(it => {
+      const from = t;
       if (opts.nowMin != null && !it.done && t < opts.nowMin) t = opts.nowMin;
       const live = pos && it.gps && opts.leg ? opts.leg(pos, it.gps, t) : null;
       const tr = live || (pos && it.gps ? travel(pos, it.gps, date, st) : null);
@@ -710,16 +712,19 @@ window.L = (() => {
       const tmin = tr ? tr.min + (+st.stopOverhead || 0) : 0;
       if (tr) { kmT += tr.km; drive += tmin; legs++; if (live) { real++; delay += live.delay || 0; } }
       const d = +it.duration || 40;
-      let arrive = t + tmin, leave = arrive + d, depart = t;
+      // Après un passage validé, le trajet part de sa fin réelle (pas de trou jusqu'à maintenant)
+      let arrive = t + tmin, leave = arrive + d, depart = prevReal ? from : t, measured = false;
       if (it.done && it.doneAt != null) {
-        // Passage validé : la fin réelle est l'heure de validation ; l'arrivée est déduite
-        // (au plus tôt après le trajet depuis l'arrêt précédent), et la suite part de là
+        // Passage validé : il finit à l'heure de validation. Si l'arrêt précédent a une fin réelle,
+        // l'arrivée est celle du GPS (fin précédente + trajet) et la durée est la durée réelle ;
+        // sinon (premier passage du jour), l'arrivée est déduite de la durée prévue.
         leave = it.doneAt;
-        arrive = t + tmin <= leave ? Math.max(leave - d, t + tmin) : leave - d;
+        if (prevReal && t + tmin <= leave) { arrive = t + tmin; measured = true; }
+        else arrive = t + tmin <= leave ? Math.max(leave - d, t + tmin) : leave - d;
         depart = arrive - tmin;
       }
-      rows.push({ id: it.id, travel: tr ? tmin : null, km: tr ? tr.km : null, arrive, duration: leave - arrive, leave, live: !!live, delay: live ? live.delay || 0 : 0, depart, real: it.done && it.doneAt != null });
-      t = leave; work += leave - arrive; if (it.gps) pos = it.gps;
+      rows.push({ id: it.id, travel: tr ? tmin : null, km: tr ? tr.km : null, arrive, duration: leave - arrive, leave, live: !!live, delay: live ? live.delay || 0 : 0, depart, real: it.done && it.doneAt != null, measured });
+      t = leave; work += leave - arrive; prevReal = it.done && it.doneAt != null; if (it.gps) pos = it.gps;
     });
     let back = null;
     if (pos && st.startGps && items.length) { back = (opts.leg && opts.leg(pos, st.startGps, t)) || travel(pos, st.startGps, date, st); }
@@ -1112,7 +1117,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.18.5';
+const APP_VERSION = '1.18.6';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -2070,7 +2075,7 @@ function agendaHtml(date, list, sch) {
   sch.rows.forEach((r, i) => {
     const s = list[i], p = S.pools[s.poolId], g = !p && s.guest ? s.guest : null;
     const plans = p ? plansUrl(prev, p.gps, p.address) : (g && g.address ? plansUrl(prev, null, g.address) : '');
-    if (r.travel != null && r.travel >= 0.5) segs.push({ kind: 'travel', from: r.arrive - r.travel, to: r.arrive, r, s, plans, first: i === 0 });
+    if (r.travel != null && r.travel >= 0.5) segs.push({ kind: 'travel', from: Math.min(r.depart, r.arrive - r.travel), to: r.arrive, r, s, plans, first: i === 0 });
     else if (r.travel == null && (i > 0 || st.startGps)) segs.push({ kind: 'unknown', from: r.arrive, to: r.arrive, s, plans, nogps: !!(p && !p.gps) });
     segs.push({ kind: 'stop', from: r.arrive, to: r.leave, r, s });
     if (p && p.gps) prev = p.gps;
@@ -2109,7 +2114,8 @@ function stopBlock(s, row, y, h) {
   const nb = isNext ? poolNeeds(p.id) : { buy: [], bring: [] };
   const tw = g ? town(g.address) : town(p && p.address);
   let at = ''; if (v && v.at) { const d = new Date(v.at); if (!isNaN(d)) at = hmS(d.getHours() * 60 + d.getMinutes()); }
-  const sub = [tw || (g ? 'Client sans fiche' : ''), done ? (at ? `fait à ${at}` : 'fait') : `${hmS(row.arrive)} – ${hmS(row.leave)}`].filter(Boolean).join(' · ');
+  const doneTxt = row.measured ? `fait ${hmS(row.arrive)} – ${hmS(row.leave)} · ${dur(row.duration)}` : at ? `fait à ${at}` : 'fait';
+  const sub = [tw || (g ? 'Client sans fiche' : ''), done ? doneTxt : `${hmS(row.arrive)} – ${hmS(row.leave)}`].filter(Boolean).join(' · ');
   const notes = [];
   if (nb.bring.length) notes.push('À apporter : ' + nb.bring.map(needTxt).join(' · '));
   if (nb.buy.length) notes.push('À acheter : ' + nb.buy.map(needTxt).join(' · '));
