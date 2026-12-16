@@ -86,11 +86,10 @@ describe('fiches piscines', () => {
 });
 
 describe('journée', () => {
-  test('heure de départ : réglage par défaut, « maintenant » une fois l’heure passée, modifiable par jour', async () => {
+  test('heure de départ : 9 h par défaut, « maintenant » une fois l’heure passée, modifiable par jour', async () => {
     const app = await openApp();
-    const def = await app.T(T => T.settings().startTime);
     const future = await app.T(T => T.dayStartFor('2099-06-10'));
-    assert.deepEqual(future, { time: def, now: false, set: def });
+    assert.deepEqual(future, { time: '09:00', now: false, set: '09:00' }, '9 h par défaut');
     const today = await app.T(T => T.today());
     await app.T((T, d) => T.setDayStart(d, '00:00'), today);
     const passed = await app.T((T, d) => T.dayStartFor(d), today);
@@ -98,7 +97,7 @@ describe('journée', () => {
     assert.match(passed.time, /^\d{2}:\d{2}$/);
     await app.T((T, d) => T.setDayStart(d, '23:59'), today);
     assert.deepEqual(await app.T((T, d) => T.dayStartFor(d), today), { time: '23:59', now: false, set: '23:59' });
-    assert.equal(await app.T(T => T.settings().startTime), '23:59', 'la dernière heure choisie devient celle par défaut');
+    assert.equal((await app.T(T => T.dayStartFor('2099-06-11'))).time, '09:00', 'les autres jours restent à 9 h');
     noErrors(app);
     await app.close();
   });
@@ -123,6 +122,43 @@ describe('journée : passage validé', () => {
     assert.equal(rows[0].arrive, 12 * 60 - 4, 'arrivée déduite : 40 min avant');
     assert.equal(rows[1].depart, rows[0].leave, 'le trajet suivant commence à la fin réelle (pas de trou)');
     assert.ok(rows[1].arrive >= rows[0].leave + rows[1].travel - 1e-9, 'arrivée après le trajet, pas avant la fin réelle');
+    noErrors(app);
+    await app.close();
+  });
+});
+
+describe('pauses', () => {
+  test('ajout d’une pause : décale la suite, pas comptée comme passage ni dans la durée', async () => {
+    const app = await openApp();
+    const today = await app.T(T => T.today());
+    const pool = (id, lng) => ({ active: true, name: 'M. TEST ' + id, address: 'Gassin', gps: { lat: 43.25, lng }, duration: 40, freqByMonth: Array(12).fill(1), createdAt: 1 });
+    await app.remote('pools/pa', pool('A', 6.58));
+    await app.remote('pools/pb', pool('B', 6.62));
+    const at = h => app.page.evaluate(([d, h]) => new Date(d + 'T' + h + ':00').toISOString(), [today, h]);
+    await app.remote('visits/va', { poolId: 'pa', date: today, at: await at('10:00'), label: 'Entretien' });
+    await app.remote('visits/vb', { poolId: 'pb', date: today, at: await at('12:00'), label: 'Entretien' });
+    await app.remote('stops/sa', { poolId: 'pa', date: today, type: 'entretien', status: 'fait', visitId: 'va', order: 0, createdAt: 1 });
+    await app.remote('stops/sb', { poolId: 'pb', date: today, type: 'entretien', status: 'fait', visitId: 'vb', order: 1, createdAt: 2 });
+    await app.page.waitForFunction(() => window.__T.S.stops.sb);
+    const before = await app.T((T, d) => T.scheduleFor(d).sch.rows[1], today);
+    assert.equal(before.measured, true);
+    // Pause de 45 min entre les deux, ajoutée par le bouton
+    await app.page.click('.tabs [data-tab=planning]');
+    await app.page.click(`[data-action=add-pause][data-date="${today}"]`);
+    await app.page.click('.sheet [data-pmin="45"]');
+    await app.page.selectOption('.sheet [name=at]', '1');
+    await app.page.click('.sheet [data-v=go]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.stops).some(s => s.type === 'pause'));
+    const { rows } = await app.T((T, d) => T.scheduleFor(d).sch, today);
+    assert.equal(rows[1].pause, true);
+    assert.equal(rows[1].arrive, 10 * 60, 'la pause commence à la fin du passage précédent');
+    assert.equal(rows[1].duration, 45);
+    assert.equal(rows[2].arrive, 10 * 60 + 45 + rows[2].travel, 'arrivée après la pause et le trajet');
+    assert.equal(rows[2].duration, before.duration - 45, 'la pause n’est pas comptée dans la durée du passage');
+    const head = await app.page.locator('.dayline p').first().innerText();
+    assert.match(head, /2 passages · 2 faits · pause 45 min/);
+    // Départ réel : premier passage validé
+    assert.equal(await app.page.getAttribute(`[data-dstart="${today}"]`, 'readonly'), '');
     noErrors(app);
     await app.close();
   });
