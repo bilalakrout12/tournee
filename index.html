@@ -502,6 +502,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .stop.ghost-card{position:fixed}
 .agenda .stop+.stop{margin-top:0}
 .agenda .stop.prio{box-shadow:inset 0 0 0 2px var(--bad)}
+.agenda .gapseg{position:absolute;left:0;right:0;display:flex;align-items:center;gap:8px;font-size:.75rem;color:var(--muted)}
+.agenda .gapseg::before,.agenda .gapseg::after{content:"";flex:1;border-top:1px dashed var(--line)}
+.agenda .stop.pause{background:var(--fill);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
 .agenda .stop.done .stop-main{opacity:.62}
 .agenda .stop.drop-before{box-shadow:0 -3px 0 var(--fg)}
 .agenda .stop.drop-after{box-shadow:0 3px 0 var(--fg)}
@@ -703,9 +706,18 @@ window.L = (() => {
     let t = toMin(opts.start || st.startTime), pos = st.startGps || null, kmT = 0, drive = 0, work = 0, unknown = 0, real = 0, legs = 0, delay = 0;
     const rows = [];
     let prevReal = false; // l'arrêt précédent a une heure de fin réelle (passage validé)
-    items.forEach(it => {
+    const lastDone = items.map(x => !!x.done).lastIndexOf(true);
+    items.forEach((it, i) => {
       const from = t;
-      if (opts.nowMin != null && !it.done && t < opts.nowMin) t = opts.nowMin;
+      // « Pas avant maintenant » seulement pour ce qui vient après le dernier passage validé
+      if (opts.nowMin != null && !it.done && i > lastDone && t < opts.nowMin) t = opts.nowMin;
+      if (it.pause) {
+        // Pause : occupe le temps, pas de trajet ; la position ne change pas
+        const d = Math.max(0, +it.duration || 0);
+        rows.push({ id: it.id, pause: true, travel: null, km: null, arrive: t, duration: d, leave: t + d, live: false, delay: 0, depart: prevReal ? from : t, real: false, measured: false });
+        t += d;
+        return;
+      }
       const live = pos && it.gps && opts.leg ? opts.leg(pos, it.gps, t) : null;
       const tr = live || (pos && it.gps ? travel(pos, it.gps, date, st) : null);
       if (!it.gps) unknown++;
@@ -971,6 +983,8 @@ const nf = (v, d = 1) => (v == null || v === '' || !Number.isFinite(+v)) ? '–'
 const eur = v => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(+v || 0);
 const SCALE = 2.2;
 const DOW1 = ['', 'L', 'M', 'M', 'J', 'V', 'S', 'D'];
+/** Minutes → « HH:MM » (pour les champs heure) */
+const hhmm = m => { m = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const hmS = m => { m = Math.round(m); const h = Math.floor(m / 60), r = ((m % 60) + 60) % 60; return r ? `${h} h ${String(r).padStart(2, '0')}` : `${h} h`; };
 const monthTitle = d => { const x = L.parse(d), m = MONTHS[x.getMonth()]; return m.charAt(0).toUpperCase() + m.slice(1) + (x.getFullYear() !== new Date().getFullYear() ? ' ' + x.getFullYear() : ''); };
 function townClass(t) {
@@ -1117,7 +1131,7 @@ function armed(btn, label = 'Confirmer') {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.18.6';
+const APP_VERSION = '1.19.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1972,8 +1986,10 @@ const Route = (() => {
   }
   return { get, status: () => lastErr };
 })();
+const DEFAULT_START = '09:00'; // heure de départ par défaut ; réglable jour par jour
+const isPause = s => s && s.type === 'pause';
 function dayStartFor(date) {
-  const st = settings(), set = (st.dayStart || {})[date] || st.startTime || '09:00';
+  const st = settings(), set = (st.dayStart || {})[date] || DEFAULT_START;
   if (date !== today()) return { time: set, now: false, set };
   const n = new Date(), nowMin = n.getHours() * 60 + n.getMinutes();
   return nowMin > L.toMin(set) ? { time: `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`, now: true, set } : { time: set, now: false, set };
@@ -1983,8 +1999,7 @@ async function setDayStart(date, value) {
   const st = settings(), keep = {}, lim = L.addDays(today(), -30);
   Object.entries(st.dayStart || {}).forEach(([d, v]) => { if (d >= lim) keep[d] = v; });
   keep[date] = value;
-  // La dernière heure choisie devient celle des jours suivants sans heure propre
-  await run(db.doc('settings/main').set(strip(merge(st, { dayStart: keep, startTime: value }))), `Départ du ${dayLabel(date, true)} : ${value.replace(':', ' h ')}`);
+  await run(db.doc('settings/main').set(strip(merge(st, { dayStart: keep }))), `Départ du ${dayLabel(date, true)} : ${value.replace(':', ' h ')}`);
 }
 
 /* ========== PLANNING ========== */
@@ -1998,7 +2013,7 @@ function doneMinute(s, date) {
 function scheduleFor(date) {
   const st = settings(), list = dayStops(date);
   const ds = dayStartFor(date), n = new Date();
-  const sch = L.schedule(list.map(s => { const p = S.pools[s.poolId]; return { id: s.id, gps: p && p.gps || null, duration: s.duration || (p && p.duration) || 40, done: s.status === 'fait', doneAt: doneMinute(s, date) }; }), st, date,
+  const sch = L.schedule(list.map(s => { if (isPause(s)) return { id: s.id, pause: true, duration: +s.duration || 30 }; const p = S.pools[s.poolId]; return { id: s.id, gps: p && p.gps || null, duration: s.duration || (p && p.duration) || 40, done: s.status === 'fait', doneAt: doneMinute(s, date) }; }), st, date,
     { start: ds.set, nowMin: date === today() ? n.getHours() * 60 + n.getMinutes() : null, leg: (a, b, dep) => Route.get(a, b, date, dep) });
   return { list, sch };
 }
@@ -2039,17 +2054,18 @@ function viewPlanning() {
     const shown = days.filter(d => (st.workDays || []).map(Number).includes(L.dow(d)) || dayStops(d).length);
     h += `<div class="weekgrid" style="--cols:${shown.length}">${shown.map(d => dayBlock(d, true)).join('')}</div>`;
   } else {
-    h += `<div class="daystrip">${days.map(d => { const n = dayStops(d).length; return `<button class="daychip ${d === UI.day ? 'sel' : ''} ${d === t ? 'today' : ''}" data-action="pick-day" data-date="${d}" aria-label="${dayLabel(d, true)}, ${n} passage${n > 1 ? 's' : ''}"><span>${DOW1[L.dow(d)]}</span><b>${L.parse(d).getDate()}</b><i class="dots" aria-hidden="true">${n > 4 ? n : '<u></u>'.repeat(n)}</i></button>`; }).join('')}</div>`;
+    h += `<div class="daystrip">${days.map(d => { const n = dayStops(d).filter(x => !isPause(x)).length; return `<button class="daychip ${d === UI.day ? 'sel' : ''} ${d === t ? 'today' : ''}" data-action="pick-day" data-date="${d}" aria-label="${dayLabel(d, true)}, ${n} passage${n > 1 ? 's' : ''}"><span>${DOW1[L.dow(d)]}</span><b>${L.parse(d).getDate()}</b><i class="dots" aria-hidden="true">${n > 4 ? n : '<u></u>'.repeat(n)}</i></button>`; }).join('')}</div>`;
     h += dayBlock(UI.day, false);
   }
   return h;
 }
 function dayBlock(date, compact) {
   const { list, sch } = scheduleFor(date);
-  const done = list.filter(s => s.status === 'fait').length;
-  const maps = list.length ? mapsUrl(list) : '';
+  const visits = list.filter(s => !isPause(s)), done = visits.filter(s => s.status === 'fait').length;
+  const pauseMin = sch.rows.filter(r => r.pause).reduce((a, r) => a + r.duration, 0);
+  const maps = visits.length ? mapsUrl(visits) : '';
   const stats = list.length
-    ? `${list.length} passage${list.length > 1 ? 's' : ''}${done ? ` · ${done} fait${done > 1 ? 's' : ''}` : ''} · fin ${hmS(sch.endHome)}${sch.km > 0 ? ` · ${dur(sch.drive)} de route${sch.real ? ' (trafic réel)' : sch.partReal ? ' (trafic réel en partie)' : date >= today() ? ' (estimée)' : ''}` : ''}${sch.delay >= 5 ? ` · <span style="color:var(--warn)">+${Math.round(sch.delay)} min de bouchons</span>` : ''}${sch.unknown ? ` · <span style="color:var(--warn)">${sch.unknown} sans GPS</span>` : ''}`
+    ? `${visits.length} passage${visits.length > 1 ? 's' : ''}${done ? ` · ${done} fait${done > 1 ? 's' : ''}` : ''}${pauseMin ? ` · pause ${dur(pauseMin)}` : ''} · fin ${hmS(sch.endHome)}${sch.km > 0 ? ` · ${dur(sch.drive)} de route${sch.real ? ' (trafic réel)' : sch.partReal ? ' (trafic réel en partie)' : date >= today() ? ' (estimée)' : ''}` : ''}${sch.delay >= 5 ? ` · <span style="color:var(--warn)">+${Math.round(sch.delay)} min de bouchons</span>` : ''}${sch.unknown ? ` · <span style="color:var(--warn)">${sch.unknown} sans GPS</span>` : ''}`
     : 'aucun passage';
   const agg = { buy: {}, bring: {} };
   if (date >= today()) list.filter(s => s.status !== 'fait').forEach(s => {
@@ -2059,10 +2075,12 @@ function dayBlock(date, compact) {
   });
   const aggTxt = o => Object.values(o).map(x => `${esc(x.name)} : ${nf(x.qty, 2)} × ${esc(x.unit || 'unité')}`).join(' · ');
   const needsBox = (Object.keys(agg.buy).length || Object.keys(agg.bring).length) ? `<div class="dayneeds">${Object.keys(agg.buy).length ? `<p class="dn buy"><b>À acheter avant la tournée</b> ${aggTxt(agg.buy)}</p>` : ''}${Object.keys(agg.bring).length ? `<p class="dn bring"><b>À charger dans le camion</b> ${aggTxt(agg.bring)}</p>` : ''}</div>` : '';
-  const ds = dayStartFor(date);
-  const startCtl = list.length && date >= today() ? `<label class="dstart" title="${ds.now ? 'Heure de départ passée : départ maintenant' : 'Heure de départ du jour'}"><span>Départ${ds.now ? ' <i>maintenant</i>' : ''}</span><input type="time" data-dstart="${date}" value="${ds.time}" aria-label="Heure de départ du ${dayLabel(date, true)}"></label>` : '';
+  const ds0 = dayStartFor(date), fi = sch.rows.findIndex(r => !r.pause), fr = fi >= 0 ? sch.rows[fi] : null;
+  // Premier passage validé : le départ affiché est le départ réel (arrivée déduite − trajet), non modifiable
+  const ds = fr && fr.real ? { time: hhmm(fr.depart), now: false, real: true, set: ds0.set } : ds0;
+  const startCtl = list.length && date >= today() ? `<label class="dstart" title="${ds.real ? 'Départ réel, d’après la validation du premier passage' : ds.now ? 'Heure de départ passée : départ maintenant' : 'Heure de départ du jour'}"><span>Départ${ds.real ? ' <i>réel</i>' : ds.now ? ' <i>maintenant</i>' : ''}</span><input type="time" data-dstart="${date}" ${ds.real ? 'readonly' : ''} value="${ds.time}" aria-label="Heure de départ du ${dayLabel(date, true)}"></label>` : '';
   const head = `<header class="dayline">${startCtl}<p><b>${compact ? dayLabel(date, false) : DOW_LONG[L.dow(date)]}</b>${compact && date === today() ? ' · aujourd’hui' : ''} · ${stats}</p>
-    <div class="dayact">${list.length > 1 ? `<button class="btn sm ghost" data-action="optimize" data-date="${date}">Optimiser</button>` : ''}${maps ? `<a class="btn sm ghost" href="${esc(maps)}" target="_blank" rel="noopener" title="Tournée complète dans Google Maps (Plans n’accepte pas plusieurs étapes par lien)">Itinéraire</a>` : ''}${compact ? `<button class="btn sm" data-action="add-stop" data-date="${date}">+ Ajouter</button>` : '<button class="btn sm ghost" data-action="fill-week">Remplir la semaine</button>'}</div></header>`;
+    <div class="dayact">${list.length && date >= today() ? `<button class="btn sm ghost" data-action="add-pause" data-date="${date}">Pause</button>` : ''}${visits.length > 1 ? `<button class="btn sm ghost" data-action="optimize" data-date="${date}">Optimiser</button>` : ''}${maps ? `<a class="btn sm ghost" href="${esc(maps)}" target="_blank" rel="noopener" title="Tournée complète dans Google Maps (Plans n’accepte pas plusieurs étapes par lien)">Itinéraire</a>` : ''}${compact ? `<button class="btn sm" data-action="add-stop" data-date="${date}">+ Ajouter</button>` : '<button class="btn sm ghost" data-action="fill-week">Remplir la semaine</button>'}</div></header>`;
   const body = list.length ? agendaHtml(date, list, sch)
     : `<div class="daylist" data-date="${date}"><div class="empty"><p>Aucun passage ce jour-là.</p>${compact ? '' : `<button class="btn sm" data-action="add-stop" data-date="${date}">Ajouter un rendez-vous</button>`}</div></div>`;
   return `<section class="day">${head}${needsBox}${body}</section>`;
@@ -2073,7 +2091,9 @@ function agendaHtml(date, list, sch) {
   const st = settings(), segs = [];
   let prev = st.startGps || null;
   sch.rows.forEach((r, i) => {
-    const s = list[i], p = S.pools[s.poolId], g = !p && s.guest ? s.guest : null;
+    const s = list[i];
+    if (r.pause) { segs.push({ kind: 'stop', from: r.arrive, to: r.leave, r, s }); return; }
+    const p = S.pools[s.poolId], g = !p && s.guest ? s.guest : null;
     const plans = p ? plansUrl(prev, p.gps, p.address) : (g && g.address ? plansUrl(prev, null, g.address) : '');
     if (r.travel != null && r.travel >= 0.5) segs.push({ kind: 'travel', from: Math.min(r.depart, r.arrive - r.travel), to: r.arrive, r, s, plans, first: i === 0 });
     else if (r.travel == null && (i > 0 || st.startGps)) segs.push({ kind: 'unknown', from: r.arrive, to: r.arrive, s, plans, nogps: !!(p && !p.gps) });
@@ -2086,11 +2106,14 @@ function agendaHtml(date, list, sch) {
   segs.forEach(x => { if (x.from > t + 0.5) all.push({ kind: 'idle', from: t, to: x.from }); all.push(x); t = Math.max(t, x.to); });
   if (g1 > t + 0.5) all.push({ kind: 'idle', from: t, to: g1 });
   let y = 0;
-  all.forEach(x => { const d = x.to - x.from; x.h = x.kind === 'stop' ? Math.max(d * SCALE, 60) : x.kind === 'idle' ? d * SCALE : Math.max(d * SCALE, 28); x.y = y; y += x.h; });
+  // Temps mort de plus de 15 min (en attente, hors journée) : ramené à une fine bande qui indique sa durée
+  const IDLE_MAX = 15;
+  all.forEach(x => { const d = x.to - x.from; x.gap = x.kind === 'idle' && d > IDLE_MAX && x !== all[0] && x !== all[all.length - 1]; x.h = x.kind === 'stop' ? Math.max(d * SCALE, 60) : x.kind === 'idle' ? (x.gap ? 26 : d * SCALE) : Math.max(d * SCALE, 28); x.y = y; y += x.h; });
   const yAt = m => { for (const x of all) if (x.to > x.from && m >= x.from && m <= x.to) return x.y + (m - x.from) / (x.to - x.from) * x.h; return m <= g0 ? 0 : y; };
   const px = v => v.toFixed(1) + 'px';
   let grid = '';
-  for (let m = Math.ceil(g0 / 60) * 60; m <= g1; m += 60) { const yy = px(yAt(m)); grid += `<span class="hl" style="top:${yy}">${m / 60} h</span><span class="hr" style="top:${yy}"></span>`; }
+  const inGap = m => all.some(x => x.gap && m > x.from && m < x.to);
+  for (let m = Math.ceil(g0 / 60) * 60; m <= g1; m += 60) { if (inGap(m)) continue; const yy = px(yAt(m)); grid += `<span class="hl" style="top:${yy}">${m / 60} h</span><span class="hr" style="top:${yy}"></span>`; }
   if (date === today()) {
     const n = new Date(), nm = n.getHours() * 60 + n.getMinutes();
     if (nm >= g0 && nm <= g1) grid += `<span class="nowline" style="top:${px(yAt(nm) - 1)}"></span><span class="nowlab" style="top:${px(yAt(nm))}">${n.getHours()}:${String(n.getMinutes()).padStart(2, '0')}</span>`;
@@ -2101,11 +2124,22 @@ function agendaHtml(date, list, sch) {
     if (x.kind === 'travel') return `<div class="tseg" data-date="${date}" data-next="${x.s.id}" style="${pos(x)}">${car}<span>${x.first ? 'Départ · ' : ''}${dur(x.r.travel)} · ${nf(x.r.km, 1)} km${x.r.delay >= 3 ? ` · <b class="jam">+${Math.round(x.r.delay)} min de trafic</b>` : ''}${x.r.live || x.r.km == null ? '' : ' <small class="est">≈</small>'}</span>${x.plans ? `<a href="${esc(x.plans)}" target="_blank" rel="noopener">Plans</a>` : ''}</div>`;
     if (x.kind === 'unknown') return `<div class="tseg warn" data-date="${date}" data-next="${x.s.id}" style="${pos(x)}">${car}<span>${x.nogps ? 'Trajet inconnu : pas de GPS sur la fiche' : 'Trajet non estimé'}</span>${x.plans ? `<a href="${esc(x.plans)}" target="_blank" rel="noopener">Plans</a>` : ''}</div>`;
     if (x.kind === 'back') return `<div class="tseg" style="${pos(x)}">${car}<span>Retour · ${dur(x.to - x.from)}</span></div>`;
+    if (x.gap) return `<div class="gapseg" style="${pos(x)}"><span>${hmS(x.from)} – ${hmS(x.to)} · ${dur(x.to - x.from)} sans passage</span></div>`;
     return '';
   }).join('');
   return `<div class="agenda" style="height:${px(y)}">${grid}<div class="daylist" data-date="${date}" style="height:${px(y)}">${items}</div></div>`;
 }
+function pauseBlock(s, row, y, h) {
+  return `<article class="stop pause" data-id="${s.id}" data-date="${s.date}" style="top:${(y + 1).toFixed(1)}px;height:${(h - 2).toFixed(1)}px">
+    <button class="handle" aria-label="Glisser pour déplacer la pause">${ICON.grip}</button>
+    <button class="stop-main" data-action="pause-edit" data-id="${s.id}">
+      <span class="stop-top"><strong>Pause</strong></span>
+      <span class="stop-sub">${hmS(row.arrive)} – ${hmS(row.leave)} · ${dur(row.duration)}</span>
+    </button>
+  </article>`;
+}
 function stopBlock(s, row, y, h) {
+  if (isPause(s)) return pauseBlock(s, row, y, h);
   const p = S.pools[s.poolId], g = !p && s.guest ? s.guest : null, name = p ? p.name : g ? g.name : 'Fiche supprimée';
   const done = s.status === 'fait', v = done && s.visitId ? S.visits[s.visitId] : null;
   const ns = p && p.pendingNote && p.pendingNote.text && !done ? nextStopOf(p.id) : null;
@@ -2131,6 +2165,49 @@ function stopBlock(s, row, y, h) {
     </button>
   </article>`;
 }
+const PAUSE_CHOICES = [15, 30, 45, 60, 90];
+function pauseDurationField(v) {
+  return `<label class="f"><span>Durée (minutes)</span><input name="duration" type="number" inputmode="numeric" min="5" max="480" step="5" value="${v}"></label>
+    <div class="row-actions">${PAUSE_CHOICES.map(m => `<button type="button" class="btn sm ghost" data-pmin="${m}">${dur(m)}</button>`).join('')}</div>`;
+}
+function bindPauseChoices(el) {
+  el.querySelectorAll('[data-pmin]').forEach(b => b.addEventListener('click', () => { el.querySelector('[name=duration]').value = b.dataset.pmin; }));
+}
+const pauseMinutes = el => { const v = Math.round(+el.querySelector('[name=duration]').value); return v >= 5 && v <= 480 ? v : null; };
+/** Ajoute une pause : aujourd'hui, par défaut maintenant (après le dernier passage validé) ; sinon après un passage choisi */
+function openAddPause(date) {
+  const list = dayStops(date), isToday = date === today();
+  const lastDone = list.map(x => x.status === 'fait').lastIndexOf(true);
+  const opts = (isToday ? [`<option value="${lastDone + 1}">Maintenant</option>`] : [`<option value="0">En début de journée</option>`])
+    .concat(list.map((x, i) => `<option value="${i + 1}">Après ${esc(isPause(x) ? 'la pause' : (S.pools[x.poolId] || x.guest || {}).name || 'le passage')}</option>`));
+  const el = openSheet({ title: 'Ajouter une pause', html: `<div class="form">${pauseDurationField(30)}
+    <label class="f"><span>Quand</span><select name="at">${opts.join('')}</select></label>
+    <p class="hint">La pause décale les passages suivants. Elle n’est pas comptée dans la durée des passages.</p></div>`,
+    foot: `<button class="btn primary block" data-v="go">Ajouter la pause</button>` });
+  bindPauseChoices(el);
+  el.querySelector('[data-v="go"]').addEventListener('click', async e => {
+    e.currentTarget.blur();
+    const d = pauseMinutes(el); if (!d) { toast('Durée entre 5 et 480 minutes', true); return; }
+    const at = +el.querySelector('[name=at]').value, id = uid();
+    const ids = list.map(x => x.id); ids.splice(Math.max(0, Math.min(at, ids.length)), 0, id);
+    const ops = [put('stops', id, { date, type: 'pause', duration: d, status: 'prevu', order: ids.indexOf(id), createdAt: Date.now() })];
+    ids.forEach((x, i) => { if (x !== id && S.stops[x].order !== i) ops.push(upd('stops', x, { order: i })); });
+    closeSheet();
+    await run(ops, `Pause de ${dur(d)} ajoutée`);
+  });
+}
+function openPauseEdit(id) {
+  const s = S.stops[id]; if (!s) return;
+  const el = openSheet({ title: 'Pause', html: `<div class="form">${pauseDurationField(+s.duration || 30)}</div>`,
+    foot: `<div class="row-actions"><button class="btn danger" data-v="del">Supprimer</button><button class="btn primary" data-v="save" style="flex:1">Enregistrer</button></div>` });
+  bindPauseChoices(el);
+  el.querySelector('[data-v="save"]').addEventListener('click', async e => {
+    e.currentTarget.blur();
+    const d = pauseMinutes(el); if (!d) { toast('Durée entre 5 et 480 minutes', true); return; }
+    closeSheet(); await run(upd('stops', id, { duration: d }), `Pause : ${dur(d)}`);
+  });
+  el.querySelector('[data-v="del"]').addEventListener('click', async e => { e.currentTarget.blur(); closeSheet(); await run(del('stops', id), 'Pause supprimée'); });
+}
 async function moveStop(id, date, index) {
   const s = S.stops[id]; if (!s) return;
   const list = dayStops(date).filter(x => x.id !== id);
@@ -2144,7 +2221,7 @@ async function moveStop(id, date, index) {
   if (ops.length) await run(ops, date !== s.date ? `Déplacé au ${dayLabel(date, true)}` : null);
 }
 async function optimizeDay(date) {
-  const st = settings(), list = dayStops(date);
+  const st = settings(), all = dayStops(date), list = all.filter(s => !isPause(s));
   const fixed = [...list.filter(s => s.status === 'fait'), ...list.filter(s => s.status !== 'fait' && s.priority)];
   const free = list.filter(s => s.status !== 'fait' && !s.priority);
   const withGps = free.filter(s => S.pools[s.poolId] && S.pools[s.poolId].gps);
@@ -2153,6 +2230,7 @@ async function optimizeDay(date) {
   const start = lastFixed ? S.pools[lastFixed.poolId].gps : st.startGps;
   const order = L.bestOrder(withGps.map(s => ({ id: s.id, gps: S.pools[s.poolId].gps })), start, !!st.startGps);
   const final = [...fixed.map(s => s.id), ...order, ...noGps.map(s => s.id)];
+  all.forEach((s, i) => { if (isPause(s)) final.splice(i, 0, s.id); }); // pauses à leur place
   const ops = [];
   final.forEach((id, i) => { if (S.stops[id].order !== i) ops.push(upd('stops', id, { order: i })); });
   if (!ops.length) { toast('L’ordre actuel est déjà le plus court.'); return; }
@@ -4201,6 +4279,8 @@ const ACTIONS = {
   'fill-week': () => fillWeek(),
   optimize: b => optimizeDay(b.dataset.date),
   'add-stop': b => openAddStop(b.dataset.date),
+  'add-pause': b => openAddPause(b.dataset.date),
+  'pause-edit': b => openPauseEdit(b.dataset.id),
   stop: b => openStop(b.dataset.id),
   pool: b => { UI.poolId = b.dataset.id; render(); window.scrollTo(0, 0); },
   'new-pool': () => openPoolForm(null),
