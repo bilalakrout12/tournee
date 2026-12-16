@@ -10,7 +10,9 @@ globalThis.localStorage = { getItem: k => (store.has(k) ? store.get(k) : null), 
 const { syncShared } = await import('../../mac/src/utils/sync.ts');
 
 const ORG = 'o1';
-const later = () => new Date(Date.now() + 60_000).toISOString();
+// Horodatage toujours croissant (deux modifications réelles n'ont jamais le même instant)
+let tick = Date.now() + 60_000;
+const later = () => new Date(++tick).toISOString();
 const client = (id, name, extra = {}) => ({ id, organizationId: ORG, name, civility: 'M.', code: 'DU', address: null, emails: '["a@b.fr"]', phone: null, website: null, registration_number: null, vatin: null, ...extra });
 const invoice = (id, extra = {}) => ({ id, organizationId: ORG, kind: 'invoice', number: 'F-1', state: 'sent', clientId: 'c1', date: 1765500000000, dueDate: null, currency: 'EUR', customerNotes: null, subject: null, quoteDetails: null, importKey: null, total: 28000, subTotal: 28000, taxTotal: 0, ...extra });
 const lines = (id, list) => db.lines.set(id, list.map(l => ({ invoiceId: id, taxRate: null, serviceId: null, serviceDates: null, unit: null, ...l })));

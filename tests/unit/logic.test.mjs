@@ -141,6 +141,29 @@ describe('journée (schedule)', () => {
     assert.equal(partial.real, false);
     assert.equal(partial.partReal, true);
   });
+  test('passage validé : placé à son heure réelle, la suite repart de là', () => {
+    const its = [{ ...items[0], done: true, doneAt: 756 }, items[2]]; // validé à 12 h 36, départ prévu 9 h
+    const r = L.schedule(its, ST, '2026-06-10', { start: '09:00', nowMin: 760 });
+    assert.equal(r.rows[0].leave, 756);
+    assert.equal(r.rows[0].arrive, 756 - 45, 'arrivée = validation − durée');
+    assert.equal(r.rows[0].depart, 756 - 45 - r.rows[0].travel, 'départ = arrivée − trajet');
+    assert.equal(r.rows[0].real, true);
+    assert.equal(r.rows[1].depart, 760, 'le suivant part maintenant (pas avant la fin réelle)');
+    const later = L.schedule(its, ST, '2026-06-10', { start: '09:00', nowMin: 700 });
+    assert.equal(later.rows[1].depart, 756, 'si on regarde plus tôt, il part à la fin réelle');
+  });
+  test('passage validé plus vite que prévu : jamais avant le trajet depuis l’arrêt précédent', () => {
+    const its = [{ ...items[0], done: true, doneAt: 600 }, { ...items[2], done: true, doneAt: 620 }];
+    const r = L.schedule(its, ST, '2026-06-10', { start: '08:00' });
+    assert.equal(r.rows[1].arrive, 600 + r.rows[1].travel, 'arrivée au plus tôt après le trajet');
+    assert.equal(r.rows[1].leave, 620);
+    assert.ok(r.rows.every(x => x.arrive <= x.leave && x.depart <= x.arrive));
+  });
+  test('passage validé sans heure connue : place prévue, comme avant', () => {
+    const r = L.schedule([{ ...items[0], done: true }], ST, '2026-06-10', { start: '09:00' });
+    assert.equal(r.rows[0].depart, 540);
+    assert.equal(r.rows[0].leave, r.rows[0].arrive + 45);
+  });
   test('liste vide', () => {
     const r = L.schedule([], ST, '2026-06-10');
     assert.deepEqual(r.rows, []);

@@ -104,6 +104,30 @@ describe('journée', () => {
   });
 });
 
+describe('journée : passage validé', () => {
+  test('placé à son heure de validation, le suivant recalculé à partir de là', async () => {
+    const app = await openApp();
+    const today = await app.T(T => T.today());
+    const pool = (id, lng) => ({ active: true, name: 'M. TEST ' + id, address: 'Gassin', gps: { lat: 43.25, lng }, duration: 40, freqByMonth: Array(12).fill(1), createdAt: 1 });
+    await app.remote('pools/pa', pool('A', 6.58));
+    await app.remote('pools/pb', pool('B', 6.62));
+    // Validé à 12 h 36 (heure locale), alors que la journée commençait à 9 h
+    const at = await app.page.evaluate(d => new Date(d + 'T12:36:00').toISOString(), today);
+    await app.remote('visits/va', { poolId: 'pa', date: today, at, label: 'Entretien' });
+    await app.remote('stops/sa', { poolId: 'pa', date: today, type: 'entretien', status: 'fait', visitId: 'va', order: 0, createdAt: 1 });
+    await app.remote('stops/sb', { poolId: 'pb', date: today, type: 'entretien', status: 'prevu', order: 1, createdAt: 2 });
+    await app.page.waitForFunction(() => window.__T.S.stops.sb && window.__T.S.visits.va);
+    await app.T((T, d) => T.setDayStart(d, '09:00'), today);
+    const { rows } = await app.T((T, d) => T.scheduleFor(d).sch, today);
+    assert.equal(rows[0].leave, 12 * 60 + 36, 'fin réelle = validation');
+    assert.equal(rows[0].arrive, 12 * 60 - 4, 'arrivée déduite : 40 min avant');
+    assert.ok(rows[1].depart >= rows[0].leave, 'le suivant ne part pas avant la fin réelle');
+    assert.equal(rows[1].arrive, rows[1].depart + rows[1].travel);
+    noErrors(app);
+    await app.close();
+  });
+});
+
 describe('devis', () => {
   test('devis d’entretien : mois sans année, PDF, enregistré', async () => {
     const app = await openApp();
