@@ -390,6 +390,10 @@ input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(-
 .sadd .f{flex:0 1 150px}
 .srest{flex:1 1 100%;margin:0;font-size:.9375rem;color:var(--muted)}
 .srest b{color:var(--fg)}
+.sbill{flex:1 1 100%;display:grid;gap:10px}
+.sbill .bsum{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.9375rem}
+.sbill .bpanel{display:grid;gap:10px;padding:12px;border-radius:12px;background:var(--fill)}
+
 .cprice{flex:0 1 140px}
 .seg3{max-width:420px}
 .check.switch{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px;row-gap:2px;font-weight:500}
@@ -1145,7 +1149,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.19.2';
+const APP_VERSION = '1.20.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -2655,6 +2659,33 @@ function openValidation(stopId) {
       lab.querySelectorAll('.mchip').forEach(c => c.classList.toggle('on', vals[k] != null && Math.abs(+c.dataset.val - vals[k]) < 1e-6));
     });
   };
+  // ---- Facturer la dose mise : même choix que « Facturer » d'un besoin (marque/magasin ou prix libre),
+  // arrondi au conditionnement entier (4 kg d'un seau de 5 kg = 1 seau). Rien n'est facturé sans ce bouton.
+  const vlist = pr => (pr && Array.isArray(pr.variants) ? pr.variants.filter(v => v && v.name) : []);
+  const billPacks = (sg, added) => { const size = +sg.prod.packSize; return sg.pk && size > 0 ? Math.max(1, Math.ceil(added / size - 1e-9)) : 1; };
+  const alreadyBought = sg => Object.values(S.needs).some(n => n && n.poolId === p.id && n.productId === sg.prod.id && n.status === 'bought' && !n.deliveredAt);
+  const billHtml = sg => {
+    const sa = state.sadd[sg.kind] || {}, b = sa.bill, added = L.num(sa.added);
+    if (!(added > 0)) return '';
+    const pk = esc(packName(sg.prod));
+    if (b && b.on && !b.open) {
+      const v = vlist(sg.prod).find(x => x.id === b.vid);
+      return `<div class="bsum"><span>À facturer : <b>${nf(b.qty, 0)} × ${pk}</b>${v ? ` (${esc(v.name)})` : ''} · <b>${eur(b.qty * b.price)}</b></span>
+        <button type="button" class="btn sm ghost" data-sb="open">Modifier</button><button type="button" class="btn sm ghost" data-sb="off">Ne pas facturer</button></div>`;
+    }
+    if (!b || !b.open) return `<div class="bsum"><button type="button" class="btn sm" data-sb="open">Facturer</button>${alreadyBought(sg) ? '<small class="hint">Un achat de ce produit pour ce client est déjà facturé : attention au double.</small>' : ''}</div>`;
+    const vs = vlist(sg.prod), tot = L.num(b.priceTxt) != null ? b.qty * L.num(b.priceTxt) : null;
+    return `<div class="bpanel">
+      <b>Facturer ${esc(sg.prod.name)}</b>
+      <div class="f"><span>Quantité à facturer <small>(${pk})</small></span>${stepper({ attr: 'data-sbf="qty"', value: b.qty, min: 1, max: 20, slider: true, label: 'Quantité à facturer' })}</div>
+      <small class="hint">${nf(added, 2)} ${esc(sg.unit)} mis, arrondi au ${pk} entier.</small>
+      <div class="picklist" role="radiogroup" aria-label="Magasin ou marque">${vs.map(v => `<label><input type="radio" name="bv-${sg.kind}" data-sbf="var" value="${esc(v.id)}" ${b.vid === v.id ? 'checked' : ''}><span class="pl-check"></span><span class="pl-name">${esc(v.name)}</span><span class="pl-price">${v.price != null && v.price !== '' ? eur(+v.price) : ''}</span></label>`).join('')}<label><input type="radio" name="bv-${sg.kind}" data-sbf="var" value="" ${!b.vid ? 'checked' : ''}><span class="pl-check"></span><span class="pl-name">Autre prix</span><span class="pl-price"></span></label></div>
+      <label class="f"><span>Prix de vente par ${pk} (€)</span><input data-sbf="price" inputmode="decimal" value="${esc(b.priceTxt || '')}"></label>
+      <div class="result"><span>À facturer à ${esc(p.name)}</span><b>${tot != null ? eur(tot) : '–'}</b></div>
+      <div class="row-actions"><button type="button" class="btn ghost" data-sb="cancel">Annuler</button><button type="button" class="btn primary" data-sb="ok" style="flex:1">Ajouter à la facture</button></div>
+    </div>`;
+  };
+  const paintBill = k => { const box = el.querySelector(`.sugg[data-sk="${k}"] .sbill`), sg = state.sugg.find(x => x.kind === k); if (box && sg) box.innerHTML = billHtml(sg); };
   const restText = sg => {
     const sa = state.sadd[sg.kind] || {}, r = doseRest(sg, sa.added), u = esc(sg.unit);
     if (sg.need == null) return '';
@@ -2672,7 +2703,7 @@ function openValidation(stopId) {
       if (sg.missing) return `<div class="sugg"><div class="sq"><span>Ajoute un produit « ${PKIND[sg.kind]} » dans Réglages pour obtenir la dose.</span></div></div>`;
       const sa = state.sadd[sg.kind] || {};
       return `<div class="sugg" data-sk="${sg.kind}"><div class="sq"><span>${esc(sg.prod.name)}</span><b>${sg.q != null ? L.fmtQty(sg.q, sg.prod.doseUnit || 'g') : 'Volume manquant'}</b><small class="hint">${esc(sg.how)}${sg.pk && sg.pk.packs ? ` · soit ${esc(packPlural(sg.pk.packs, sg.prod))}` : ''}</small></div>
-        ${sg.need != null ? `<div class="sadd"><label class="f"><span>Mis aujourd’hui (${esc(sg.unit)})</span><input data-sf="added" inputmode="decimal" value="${esc(String(sa.added ?? '').replace('.', ','))}" placeholder="0" aria-label="Quantité de ${esc(sg.prod.name)} mise aujourd’hui"></label><label class="check"><input type="checkbox" data-sf="plan" ${sa.plan ? 'checked' : ''}> Prévoir le reste</label><p class="srest">${restText(sg)}</p></div>` : ''}
+        ${sg.need != null ? `<div class="sadd"><label class="f"><span>Mis aujourd’hui (${esc(sg.unit)})</span><input data-sf="added" inputmode="decimal" value="${esc(String(sa.added ?? '').replace('.', ','))}" placeholder="0" aria-label="Quantité de ${esc(sg.prod.name)} mise aujourd’hui"></label><label class="check"><input type="checkbox" data-sf="plan" ${sa.plan ? 'checked' : ''}> Prévoir le reste</label><p class="srest">${restText(sg)}</p><div class="sbill">${billHtml(sg)}</div></div>` : ''}
       </div>`;
     }).join('');
     box.innerHTML = h;
@@ -2714,6 +2745,23 @@ function openValidation(stopId) {
     autoPrice(); renderEq();
   };
   applyWinter(); renderRows(); renderAnalysis();
+  el.addEventListener('click', e => {
+    const btn = e.target.closest('[data-sb]'), sugg = btn && btn.closest('.sugg[data-sk]'); if (!sugg) return;
+    e.preventDefault(); btn.blur();
+    const k = sugg.dataset.sk, sa = state.sadd[k] = state.sadd[k] || {}, sg = state.sugg.find(x => x.kind === k); if (!sg) return;
+    const added = L.num(sa.added), act = btn.dataset.sb;
+    if (act === 'open') {
+      if (!sa.bill) { const v = vlist(sg.prod)[0] || null; sa.bill = { on: false, qty: billPacks(sg, added), vid: v ? v.id : '', priceTxt: v && v.price != null ? String(v.price).replace('.', ',') : (sg.prod.price != null ? String(sg.prod.price).replace('.', ',') : '') }; }
+      sa.bill.open = true;
+    } else if (act === 'cancel') { if (sa.bill) { sa.bill.open = false; if (!sa.bill.on) sa.bill = null; } }
+    else if (act === 'off') sa.bill = null;
+    else if (act === 'ok') {
+      const b = sa.bill, price = L.num(b.priceTxt);
+      if (price == null || price < 0) { const pi = sugg.querySelector('[data-sbf="price"]'); pi.closest('.f').classList.add('missing'); pi.focus(); return; }
+      b.price = price; b.on = true; b.open = false;
+    }
+    paintBill(k);
+  });
   el.addEventListener('input', e => {
     const t = e.target;
     const eqr = t.closest('.eqvrow');
@@ -2729,6 +2777,27 @@ function openValidation(stopId) {
         if (!sa.touched && r) { sa.plan = r.added > 0 && r.rest > 0; sugg.querySelector('[data-sf="plan"]').checked = sa.plan; }
       }
       const sg = state.sugg.find(x => x.kind === k); if (sg) sugg.querySelector('.srest').innerHTML = restText(sg);
+      if (t.dataset.sf === 'added') {
+        const a = L.num(sa.added);
+        if (sa.bill && !sa.bill.qtyTouched && a > 0 && sg) sa.bill.qty = billPacks(sg, a);
+        if (sa.bill && !(a > 0)) sa.bill = null;
+        if (!sa.bill || !sa.bill.open) paintBill(k);
+        else {
+          // Panneau ouvert : met à jour le sélecteur de quantité et le total sans le reconstruire
+          const box = sugg.querySelector('.sbill .stepper'), b = sa.bill;
+          if (box) { const h = box.querySelector('input[type=hidden]'); h.value = b.qty; box.querySelector('.st-val').textContent = b.qty; const rg = box.querySelector('.st-range'); if (rg) rg.value = b.qty; }
+          const tot = L.num(b.priceTxt), tb = sugg.querySelector('.bpanel .result b'); if (tb) tb.textContent = tot != null ? eur(b.qty * tot) : '–';
+        }
+      }
+      return;
+    }
+    const sbf = t.dataset.sbf, bsugg = sbf && t.closest('.sugg[data-sk]');
+    if (bsugg) {
+      const k = bsugg.dataset.sk, b = (state.sadd[k] || {}).bill, sg = state.sugg.find(x => x.kind === k); if (!b || !sg) return;
+      if (sbf === 'qty') { const q = Math.round(L.num(t.value)); if (q >= 1) { b.qty = Math.min(20, q); b.qtyTouched = true; } }
+      if (sbf === 'price') { b.priceTxt = t.value; const v = vlist(sg.prod).find(x => x.id === b.vid); if (v && L.num(t.value) !== +v.price) { b.vid = ''; const m = bsugg.querySelector('[data-sbf="var"][value=""]'); if (m) m.checked = true; } }
+      if (sbf === 'var') { b.vid = t.value; const v = vlist(sg.prod).find(x => x.id === t.value); b.priceTxt = v && v.price != null ? String(v.price).replace('.', ',') : ''; const pi = bsugg.querySelector('[data-sbf="price"]'); pi.value = b.priceTxt; if (!v) pi.focus(); }
+      const tot = L.num(b.priceTxt); bsugg.querySelector('.bpanel .result b').textContent = tot != null ? eur(b.qty * tot) : '–';
       return;
     }
     const row = t.closest('.prow');
@@ -2807,11 +2876,13 @@ function openValidation(stopId) {
       const pv = prodVariant(pr, r.variant);
       return { productId: r.productId, name: pr.name, used: L.num(r.used), usedUnit: pr.packUnit || '', packs: Math.round(+r.packs || 0), pack: packName(pr), price: pv ? +pv.price || 0 : +pr.price || 0, ...(pv ? { variant: pv.name } : {}) };
     });
-    const doses = [], autoNeeds = [];
+    const doses = [], autoNeeds = [], doseLines = [];
     state.sugg.filter(sg => sg.prod && sg.need != null).forEach(sg => {
       const sa = state.sadd[sg.kind] || {}, r = doseRest(sg, sa.added);
       if (!(r.added > 0) && !sa.plan) return;
-      doses.push({ productId: sg.prod.id, name: sg.prod.name, needed: sg.need, added: r.added || 0, rest: r.rest, unit: sg.unit });
+      const bill = sa.bill && sa.bill.on && r.added > 0 ? sa.bill : null;
+      doses.push({ productId: sg.prod.id, name: sg.prod.name, needed: sg.need, added: r.added || 0, rest: r.rest, unit: sg.unit, ...(bill ? { billed: { qty: bill.qty, unit: packName(sg.prod), price: bill.price } } : {}) });
+      if (bill) { const v = vlist(sg.prod).find(x => x.id === bill.vid); doseLines.push({ kind: 'produit', label: sg.prod.name, qty: bill.qty, unit: packName(sg.prod), unitPrice: bill.price, ...(v ? { variant: v.name } : {}) }); }
       if (r.added > 0) {
         const ex = products.find(x => !x.custom && x.productId === sg.prod.id);
         if (ex && ex.used == null) { ex.used = r.added; ex.usedUnit = sg.unit; }
@@ -2839,6 +2910,7 @@ function openValidation(stopId) {
     let li = 0;
     line({ kind: ent ? 'passage' : 'ponctuel', label, qty: 1, unit: '', unitPrice: price }, li++);
     products.filter(x => x.packs > 0).forEach(x => line({ kind: 'produit', label: x.name, qty: x.packs, unit: x.pack, unitPrice: x.price, ...(x.variant ? { variant: x.variant } : {}) }, li++));
+    doseLines.forEach(o => line(o, li++)); // doses facturées avec le bouton « Facturer »
     state.needs.filter(r => r.productId).forEach(r => { const pr = S.products[r.productId]; ops.push(put('needs', uid(), { poolId: p.id, productId: r.productId, name: pr.name, qty: Math.max(1, Math.round(+r.packs || 1)), unit: packName(pr), note: (r.note || '').trim(), status: 'open', createdAt: Date.now() })); });
     autoNeeds.forEach(n => ops.push(put('needs', uid(), n)));
     $$('input[data-bring]', f).forEach(i => { if (i.checked) ops.push(upd('needs', i.dataset.bring, { deliveredAt: date, deliveredVisit: vid })); });
@@ -3014,7 +3086,7 @@ function openVisit(id) {
       ${v.equip && v.equip.length ? `<div><b>Matériel</b><ul>${v.equip.map(x => `<li>${esc(x.label)}${x.model ? ' · ' + esc(x.model) : ''} : ${x.s === 'neuf' ? (x.added ? 'changé, ajouté à la fiche' : 'changé') : EQ_STATE[x.s].toLowerCase()}</li>`).join('')}</ul></div>` : ''}
       ${valueChips(v)}
       ${tr.value != null ? `<p><b>${tr.winter ? 'Électrolyseur en hivernage' : esc(TRAITEMENT[tr.kind] || '')}</b> : ${nf(tr.value, 1)} ${esc(tr.unit || '')}${v.sel != null ? ` · sel ${nf(v.sel, 1)} g/L` : ''}</p>` : ''}
-      ${v.doses && v.doses.length ? `<div><b>Corrections</b><ul>${v.doses.map(d => `<li>${esc(d.name)} : dose ${nf(d.needed, 2)} ${esc(d.unit)}, ${nf(d.added, 2)} ${esc(d.unit)} mis${d.rest > 0 ? `, reste ${nf(d.rest, 2)} ${esc(d.unit)}` : ''}</li>`).join('')}</ul></div>` : ''}
+      ${v.doses && v.doses.length ? `<div><b>Corrections</b><ul>${v.doses.map(d => `<li>${esc(d.name)} : dose ${nf(d.needed, 2)} ${esc(d.unit)}, ${nf(d.added, 2)} ${esc(d.unit)} mis${d.rest > 0 ? `, reste ${nf(d.rest, 2)} ${esc(d.unit)}` : ''}${d.billed ? ` · facturé ${nf(d.billed.qty, 0)} × ${esc(d.billed.unit)}` : ''}</li>`).join('')}</ul></div>` : ''}
       ${v.photoId ? `<img data-blob="${esc(v.photoId)}" src="${blobSrc(v.photoId)}" alt="Photo du passage">` : ''}
       ${v.products && v.products.length ? `<div><b>Produits utilisés</b><ul>${v.products.map(x => `<li>${esc(x.name)}${x.used != null ? ` : ${nf(x.used, 2)} ${esc(x.usedUnit || '')}` : (x.qty != null ? ` : ${nf(x.qty, 2)} ${esc(x.unit || '')}` : '')}${x.packs > 0 ? ` · facturé ${nf(x.packs, 0)}${x.pack ? ' × ' + esc(x.pack) : ''} = ${eur(x.packs * x.price)}` : ''}${x.custom ? ' <small class="muted">(hors liste)</small>' : ''}</li>`).join('')}</ul></div>` : ''}
       ${v.remarks ? `<div><b>Remarques</b><p>${esc(v.remarks)}</p></div>` : ''}
