@@ -231,6 +231,52 @@ describe('facturer une dose', () => {
     noErrors(app);
     await app.close();
   });
+  test('prix d’achat pro : gardé sur la ligne, marge dans « Dont produits », jamais transmis au client', async () => {
+    const app = await openApp();
+    await app.remote('products/ph-plus', { name: 'pH plus', kind: 'ph_plus', calc: 'step', dose: 10, doseUnit: 'g', step: 0.1, pack: 'Seau 5 kg', packSize: 5, packUnit: 'kg', price: null, variants: [{ id: 'w1', name: 'Leroy Merlin', price: 22 }, { id: 'w2', name: 'Piscine Center', price: 26.5 }] });
+    await app.page.waitForFunction(() => window.__T.S.products['ph-plus']);
+    // Saisie du prix pro dans le catalogue (Réglages)
+    await app.page.click('.tabs [data-tab=reglages]');
+    await app.page.click('[data-action=product][data-id="ph-plus"]');
+    await app.page.fill('.sheet [data-vi="1"] [data-vf="cost"]', '15,9');
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => (window.__T.S.products['ph-plus'].variants[1] || {}).cost === 15.9);
+    assert.equal(await app.T(T => T.S.products['ph-plus'].variants[0].cost), undefined, 'vide = pas de prix pro');
+    // Passage avec 4 kg mis, facturé chez Piscine Center
+    await app.remote('pools/pm', { active: true, name: 'M. MARGE Paul', address: 'Gassin', volume: 50, filtration: 'sable', treatment: 'chlore', freqByMonth: Array(12).fill(1), price: 70, duration: 40, createdAt: 1 });
+    await app.page.waitForFunction(() => window.__T.S.pools.pm);
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.click('text=M. MARGE Paul');
+    await app.page.click('[data-action=pool-visit]');
+    await app.page.fill('.sheet [name=ph]', '6,6');
+    await app.page.fill('.sugg[data-sk="ph_plus"] [data-sf="added"]', '4');
+    await app.page.click('.sugg[data-sk="ph_plus"] [data-sb="open"]');
+    await app.page.click('.sugg[data-sk="ph_plus"] label:has([data-sbf="var"][value="w2"])');
+    await app.page.click('.sugg[data-sk="ph_plus"] [data-sb="ok"]');
+    await fillVisit(app.page);
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.lines).some(l => l.poolId === 'pm' && l.kind === 'produit'));
+    const ln = await app.T(T => Object.values(T.S.lines).find(l => l.poolId === 'pm' && l.kind === 'produit'));
+    assert.equal(ln.unitPrice, 26.5);
+    assert.equal(ln.unitCost, 15.9);
+    // Une ligne ancienne sans coût enregistré : coût retrouvé par marque
+    const m = ln.month;
+    await app.remote('lines/old1', { poolId: 'pm', month: m, date: ln.date, kind: 'produit', label: 'pH plus', qty: 1, unit: 'Seau 5 kg', unitPrice: 26.5, variant: 'Piscine Center' });
+    await app.remote('lines/old2', { poolId: 'pm', month: m, date: ln.date, kind: 'produit', label: 'pH plus', qty: 1, unit: 'Seau 5 kg', unitPrice: 22, variant: 'Leroy Merlin' });
+    await app.page.waitForFunction(() => window.__T.S.lines.old2);
+    await app.page.keyboard.press('Escape');
+    await app.page.waitForTimeout(400);
+    await app.page.click('.tabs [data-tab=facturation]');
+    assert.match(await app.page.locator('[data-action=prod-margin]').innerText(), /75,00[\s\S]*marge 21,20/);
+    await app.page.click('[data-action=prod-margin]');
+    const sheet = await app.page.locator('.sheet').innerText();
+    assert.match(sheet, /Vendu\s+75,00/);
+    assert.match(sheet, /Prix d’achat\s+31,80/);
+    assert.match(sheet, /Marge\s+21,20/);
+    assert.match(sheet, /22,00\s€ de ventes sans prix d’achat/);
+    noErrors(app);
+    await app.close();
+  });
   test('sans le bouton Facturer : dose enregistrée, rien de facturé', async () => {
     const app = await openApp();
     await app.remote('products/ph-plus', { name: 'pH plus', kind: 'ph_plus', calc: 'step', dose: 10, doseUnit: 'g', step: 0.1, pack: 'Seau 5 kg', packSize: 5, packUnit: 'kg', price: 20 });
