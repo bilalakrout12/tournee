@@ -65,6 +65,19 @@ describe('fiches piscines', () => {
     noErrors(app);
     await app.close();
   });
+  test('boutons Copier : numéro, e-mail, adresse, code portail', async () => {
+    const app = await openApp();
+    await app.remote('pools/pc', { active: true, name: 'M. COPIE Jean', address: '12 chemin des Pins, 83990 Saint-Tropez', phone: '06 11 22 33 44', email: 'jean@ex.fr', access: { gate: '1982' }, volume: 50, freqByMonth: Array(12).fill(1), createdAt: 1 });
+    await app.page.waitForFunction(() => window.__T.S.pools.pc);
+    await app.page.evaluate(() => { window.__copied = []; navigator.clipboard.writeText = async t => { window.__copied.push(t); }; });
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.click('text=M. COPIE Jean');
+    for (const label of ['Copier l’adresse', 'Copier le numéro', 'Copier l’e-mail', 'Copier le code']) await app.page.click(`button:has-text("${label}")`);
+    assert.deepEqual(await app.page.evaluate(() => window.__copied), ['12 chemin des Pins, 83990 Saint-Tropez', '06 11 22 33 44', 'jean@ex.fr', '1982']);
+    assert.equal(await app.page.evaluate(() => getComputedStyle(document.querySelector('.fiche-title h1')).userSelect), 'none', 'texte non sélectionnable');
+    noErrors(app);
+    await app.close();
+  });
   test('règle des noms', async () => {
     const app = await openApp();
     const out = await app.T(T => [
