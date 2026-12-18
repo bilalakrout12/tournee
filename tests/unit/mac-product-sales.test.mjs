@@ -40,11 +40,17 @@ test('résumé de l’année : total, mois, magasins, ventes sans prix pro', () 
   assert.equal(s.months[11].sold, 64.4);
   assert.equal(s.months[5].qty, 3);
   assert.equal(s.months[0].qty, 0);
-  assert.deepEqual(s.stores.map(x => x.store), ['DARIC', 'DESJOYAUX', NO_STORE]);
+  assert.deepEqual(s.stores.map(x => x.store), ['DARIC', 'DESJOYAUX'], 'sel sans magasin indiqué : sa marque unique');
+  assert.equal(s.stores[1].sold, 62.5);
   const daric = s.stores[0];
   assert.equal(daric.sold, 91.9);
   assert.deepEqual(daric.products.map(p => [p.name, p.qty]), [['Chlore choc', 1], ['pH plus', 2]]);
   assert.equal(Math.round(marginRate(s.total) * 100), 26);
+});
+
+test('produit inconnu sans magasin : « Sans magasin »', () => {
+  const s = summarize([L({ label: 'Produit libre', qty: 1, unitPrice: 10, date: '2026-03-01' })], products, 2026);
+  assert.deepEqual(s.stores.map(x => x.store), [NO_STORE]);
 });
 
 test('sommes au centime près (pas d’erreur d’arrondi)', () => {

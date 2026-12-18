@@ -46,6 +46,15 @@ function addLine(t: Totals, line: SaleLine, cost: number | null) {
   t.margin = add(t.soldKnown, -t.cost);
 }
 
+/** Magasin d'une ligne : celui indiqué, sinon la marque unique du produit, sinon « Sans magasin » */
+export function storeOf(line: SaleLine, products: Product[]) {
+  const own = (line.variant || "").trim();
+  if (own) return own;
+  const product = products.find((p) => p && p.name === line.label);
+  const variants = product && Array.isArray(product.variants) ? product.variants.filter((v) => v && v.name) : [];
+  return variants.length === 1 ? String(variants[0].name).trim() : NO_STORE;
+}
+
 /** Année (AAAA) d'une ligne : date, sinon mois */
 export const lineYear = (l: SaleLine) => Number(String(l.date || l.month || "").slice(0, 4)) || null;
 export const lineMonthIndex = (l: SaleLine) => {
@@ -67,7 +76,7 @@ export function summarize(lines: SaleLine[], products: Product[], year: number) 
     addLine(total, line, cost);
     const mi = lineMonthIndex(line);
     if (mi != null) addLine(months[mi], line, cost);
-    const storeName = (line.variant || "").trim() || NO_STORE;
+    const storeName = storeOf(line, products);
     const store = stores.get(storeName) || { ...emptyTotals(), key: storeName, store: storeName, products: [] };
     addLine(store, line, cost);
     const pname = line.label || "Produit";
