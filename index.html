@@ -1133,10 +1133,19 @@ function armed(btn, label = 'Confirmer') {
   setTimeout(() => { if (btn.isConnected && btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.label; btn.classList.remove('armed'); } }, 4000);
   return false;
 }
-async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copié'); } catch { toast('Copie impossible ici : sélectionne le texte.', true); } }
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Copié'); return; } catch { /* repli ci-dessous */ }
+  // Repli (anciens iOS, page hors HTTPS) : copie via un champ caché, le seul texte encore sélectionnable
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(ta); ta.focus(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  toast(ok ? 'Copié' : 'Copie impossible sur cet appareil', !ok);
+}
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.19.1';
+const APP_VERSION = '1.19.2';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -3092,7 +3101,7 @@ function viewPool(id) {
     <button class="btn ghost sm back" data-action="back-pools">${ICON.left} Toutes les piscines</button>
     <div class="fiche-head">
       ${p.photoId ? `<img class="fiche-photo" data-blob="${esc(p.photoId)}" src="${blobSrc(p.photoId)}" alt="Piscine de ${esc(p.name)}">` : ''}
-      <div class="fiche-title"><h1>${esc(p.name)}</h1><p>${esc(p.address || 'Adresse non renseignée')}</p>
+      <div class="fiche-title"><h1>${esc(p.name)}</h1><p>${esc(p.address || 'Adresse non renseignée')}${p.address ? ` <button class="btn sm ghost" data-action="copy" data-text="${esc(p.address)}">Copier l’adresse</button>` : ''}</p>
         <div class="row-actions"><button class="btn primary" data-action="pool-visit" data-id="${id}">Saisir un passage</button><button class="btn" data-action="calc" data-id="${id}">Calculatrice produits</button><button class="btn ghost" data-action="edit-pool" data-id="${id}">Modifier</button>${navUrl ? `<a class="btn ghost" href="${esc(navUrl)}" target="_blank" rel="noopener">Itinéraire (Plans)</a>` : ''}</div>
       </div>
     </div>
@@ -3108,7 +3117,7 @@ function viewPool(id) {
         ${fact('Jours préférés', (p.prefDays || []).length ? p.prefDays.map(d => DOW[d]).join(', ') : 'Tous les jours de tournée')}${fact('Durée d’entretien', p.duration ? dur(p.duration) : '')}${fact('Prix du passage', p.price != null && p.price !== '' ? eur(p.price) : '')}${fact('Prochain passage', nxt ? dayLabel(nxt.date, true) : '')}
       </dl></section>
       <section class="card"><h2>Accès</h2><dl class="facts">
-        ${fact('Code portail', esc(acc.gate))}${fact('Local technique', esc(acc.local))}${fact('Clés', esc(acc.keys))}${fact('Animaux', esc(acc.animals))}${fact('Contact sur place', esc(acc.contact))}
+        ${fact('Code portail', acc.gate ? `${esc(acc.gate)} <button class="btn sm ghost" data-action="copy" data-text="${esc(acc.gate)}">Copier le code</button>` : '')}${fact('Local technique', esc(acc.local))}${fact('Clés', esc(acc.keys))}${fact('Animaux', esc(acc.animals))}${fact('Contact sur place', esc(acc.contact))}
       </dl>
       ${p.phone || p.email ? `<div class="contact">${p.phone ? `<span>${esc(p.phone)}</span><button class="btn sm ghost" data-action="copy" data-text="${esc(p.phone)}">Copier le numéro</button>` : ''}${p.email ? `<span>${esc(p.email)}</span><button class="btn sm ghost" data-action="copy" data-text="${esc(p.email)}">Copier l’e-mail</button>` : ''}</div>` : ''}
       </section>
