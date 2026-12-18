@@ -66,6 +66,7 @@ import SettingsAppearance from "src/routes/settings/appearance";
 import SettingsMessages from "src/routes/settings/messages";
 import SettingsDocuments from "src/routes/settings/documents";
 import Revenue from "src/routes/revenue";
+import ProductSales from "src/routes/product-sales";
 import NewOrganization from "src/routes/organizations/new";
 
 // Components
@@ -203,6 +204,9 @@ const AppContent = () => {
           </Route>
           <Route path="/revenue" element={<BaseLayout />}>
             <Route index element={<Revenue />} />
+          </Route>
+          <Route path="/product-sales" element={<BaseLayout />}>
+            <Route index element={<ProductSales />} />
           </Route>
           <Route path="/settings" element={<BaseLayout />}>
             <Route index element={<Navigate to="/invoices/organization" />} />

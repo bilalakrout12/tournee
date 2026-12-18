@@ -4,7 +4,7 @@
 
 import { getApps, initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { collection, deleteDoc, doc, initializeFirestore, onSnapshot, query, setDoc, where, type Unsubscribe } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocs, initializeFirestore, onSnapshot, query, setDoc, where, type Unsubscribe } from "firebase/firestore";
 
 const CONFIG = {
   apiKey: "AIzaSyDvG1t3IAzbsNyVKGy9-XkX6-LEnmv6eJ8",
@@ -347,6 +347,12 @@ export const markQuoteImported = (id: string, macId: string) =>
 /** Devis accepté sur l'iPhone : état « Accepté » reporté dans la base du Mac */
 export const markQuoteAcceptedOnMac = (id: string) =>
   setDoc(userDoc("quotes", id), { macAccepted: true }, { merge: true });
+/** Toutes les lignes « produit » de Tournée, toutes années (lecture ponctuelle, pour les résumés annuels) */
+export const fetchProductLines = async () => {
+  if (!currentUid) throw new Error("Connecte-toi à Tournée d'abord (encart Tournée, page Factures).");
+  const snap = await getDocs(query(collection(db, "users", currentUid, "lines"), where("kind", "==", "produit")));
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+};
 export const isCloudReady = () => state.status === "ready" && !!currentUid;
 
 /** Écrit un document complet de users/<uid>/<col>/<id> (base partagée du Mac) */

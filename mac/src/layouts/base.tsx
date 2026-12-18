@@ -28,6 +28,7 @@ const I = {
   invoice: <Ico><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></Ico>,
   quote: <Ico><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h4" /></Ico>,
   revenue: <Ico><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></Ico>,
+  sales: <Ico><path d="M5 8h14l-1.2 11.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /><path d="M10 14l1.5 1.5L15 12" /></Ico>,
   clients: <Ico><circle cx="9" cy="8" r="3.2" /><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5" /><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14c1.7.6 2.7 2.3 3 5" /></Ico>,
   products: <Ico><path d="M3 4h2.5l2.2 11h10.6l2-8H7" /><circle cx="9.5" cy="19.5" r="1.3" /><circle cx="17" cy="19.5" r="1.3" /></Ico>,
   projects: <Ico><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></Ico>,
@@ -168,6 +169,7 @@ export default function BaseLayout() {
                 children: [
                   item("clients", "/clients", I.clients, <Trans>Clients</Trans>),
                   item("products", "/products", I.products, "Produits"),
+                  item("product-sales", "/product-sales", I.sales, "Produits vendus"),
                   item("projects", "/projects", I.projects, <Trans>Projects</Trans>),
                 ],
               },
