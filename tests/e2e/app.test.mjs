@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { startServer, stopServer, openApp } from '../support/app.mjs';
 import * as shared from '../../cloud/shared.js';
 import { NAMES, PERIODS } from '../support/corpus.mjs';
+import { TINY_JPEG } from '../support/fake-backend.mjs';
 
 const ORG = {
   organizationId: 'o1', name: 'Aqua Test', address: '1 rue du Port\n83990 Saint-Tropez', email: 'contact@exemple.fr', phone: '06 00 00 00 00', website: 'exemple.fr',
@@ -172,6 +173,79 @@ describe('pauses', () => {
     assert.match(head, /2 passages · 2 faits · pause 45 min/);
     // Départ réel : premier passage validé
     assert.equal(await app.page.getAttribute(`[data-dstart="${today}"]`, 'readonly'), '');
+    noErrors(app);
+    await app.close();
+  });
+});
+
+
+/** Remplit les relevés obligatoires d'un passage (chlore, TAC, stabilisant) et ajoute une photo */
+async function fillVisit(page) {
+  await page.fill('.sheet [name=cl]', '1,5');
+  await page.fill('.sheet [name=tac]', '100');
+  await page.fill('.sheet [name=cya]', '30');
+  await page.setInputFiles('#vphoto', { name: 'bassin.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(TINY_JPEG, 'base64') });
+  await page.waitForTimeout(400);
+}
+
+describe('facturer une dose', () => {
+  test('dose de pH+ mise : bouton Facturer, arrondi au seau, prix du magasin, ligne créée à la validation', async () => {
+    const app = await openApp();
+    await app.remote('products/ph-plus', { name: 'pH plus', kind: 'ph_plus', calc: 'step', dose: 10, doseUnit: 'g', step: 0.1, pack: 'Seau 5 kg', packSize: 5, packUnit: 'kg', price: null, variants: [{ id: 'w1', name: 'Leroy Merlin', price: 22 }, { id: 'w2', name: 'Piscine Center', price: 26.5 }] });
+    await app.remote('pools/pd', { active: true, name: 'M. DOSE Paul', address: 'Gassin', volume: 50, filtration: 'sable', treatment: 'chlore', freqByMonth: Array(12).fill(1), price: 70, duration: 40, createdAt: 1 });
+    await app.page.waitForFunction(() => window.__T.S.pools.pd && window.__T.S.products['ph-plus']);
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.click('text=M. DOSE Paul');
+    await app.page.click('[data-action=pool-visit]');
+    await app.page.fill('.sheet [name=ph]', '6,6');
+    await app.page.waitForSelector('.sugg[data-sk="ph_plus"] [data-sf="added"]');
+    assert.equal(await app.page.locator('.sugg[data-sk="ph_plus"] [data-sb="open"]').count(), 0, 'pas de bouton tant que rien n’est mis');
+    await app.page.fill('.sugg[data-sk="ph_plus"] [data-sf="added"]', '4');
+    await app.page.click('.sugg[data-sk="ph_plus"] [data-sb="open"]');
+    assert.equal(await app.page.inputValue('.sugg[data-sk="ph_plus"] [data-sbf="qty"]'), '1', '4 kg → 1 seau de 5 kg');
+    await app.page.fill('.sugg[data-sk="ph_plus"] [data-sf="added"]', '6');
+    assert.equal(await app.page.inputValue('.sugg[data-sk="ph_plus"] [data-sbf="qty"]'), '2', '6 kg → 2 seaux, panneau ouvert');
+    assert.equal(await app.page.locator('.sugg[data-sk="ph_plus"] .stepper .st-val').innerText(), '2');
+    await app.page.fill('.sugg[data-sk="ph_plus"] [data-sf="added"]', '4');
+    assert.equal(await app.page.inputValue('.sugg[data-sk="ph_plus"] [data-sbf="price"]'), '22', 'prix du premier magasin');
+    await app.page.click('.sugg[data-sk="ph_plus"] label:has([data-sbf="var"][value="w2"])');
+    assert.equal(await app.page.inputValue('.sugg[data-sk="ph_plus"] [data-sbf="price"]'), '26,5');
+    await app.page.click('.sugg[data-sk="ph_plus"] .st-btn[data-step="1"]');
+    assert.match(await app.page.locator('.sugg[data-sk="ph_plus"] .bpanel .result b').innerText(), /53,00/, '2 seaux à la main');
+    await app.page.click('.sugg[data-sk="ph_plus"] .st-btn[data-step="-1"]');
+    await app.page.click('.sugg[data-sk="ph_plus"] [data-sb="ok"]');
+    assert.match(await app.page.locator('.sugg[data-sk="ph_plus"] .bsum').innerText(), /1 × Seau 5 kg \(Piscine Center\) · 26,50/);
+    // Quantité changée à la main : elle reste, même si la dose mise change
+    await app.page.fill('.sugg[data-sk="ph_plus"] [data-sf="added"]', '6');
+    assert.match(await app.page.locator('.sugg[data-sk="ph_plus"] .bsum').innerText(), /1 × Seau 5 kg/);
+    await app.page.click('.sugg[data-sk="ph_plus"] [data-sb="open"]');
+    await app.page.click('.sugg[data-sk="ph_plus"] .st-btn[data-step="1"]');
+    await app.page.click('.sugg[data-sk="ph_plus"] [data-sb="ok"]');
+    assert.match(await app.page.locator('.sugg[data-sk="ph_plus"] .bsum').innerText(), /2 × Seau 5 kg/);
+    await fillVisit(app.page);
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.stops).some(s => s.poolId === 'pd' && s.status === 'fait'));
+    const lines = await app.T(T => Object.values(T.S.lines).filter(l => l.poolId === 'pd').map(l => [l.kind, l.label, l.qty, l.unit, l.unitPrice, l.variant || null]));
+    assert.deepEqual(lines.filter(l => l[0] === 'produit'), [['produit', 'pH plus', 2, 'Seau 5 kg', 26.5, 'Piscine Center']]);
+    assert.equal(lines.filter(l => l[0] === 'passage').length, 1);
+    noErrors(app);
+    await app.close();
+  });
+  test('sans le bouton Facturer : dose enregistrée, rien de facturé', async () => {
+    const app = await openApp();
+    await app.remote('products/ph-plus', { name: 'pH plus', kind: 'ph_plus', calc: 'step', dose: 10, doseUnit: 'g', step: 0.1, pack: 'Seau 5 kg', packSize: 5, packUnit: 'kg', price: 20 });
+    await app.remote('pools/pe', { active: true, name: 'M. SANS Facture', address: 'Gassin', volume: 50, filtration: 'sable', treatment: 'chlore', freqByMonth: Array(12).fill(1), price: 70, duration: 40, createdAt: 1 });
+    await app.page.waitForFunction(() => window.__T.S.pools.pe && window.__T.S.products['ph-plus']);
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.click('text=M. SANS Facture');
+    await app.page.click('[data-action=pool-visit]');
+    await app.page.fill('.sheet [name=ph]', '6,6');
+    await app.page.fill('.sugg[data-sk="ph_plus"] [data-sf="added"]', '4');
+    await fillVisit(app.page);
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.stops).some(s => s.poolId === 'pe' && s.status === 'fait'));
+    const kinds = await app.T(T => Object.values(T.S.lines).filter(l => l.poolId === 'pe').map(l => l.kind));
+    assert.deepEqual(kinds, ['passage']);
     noErrors(app);
     await app.close();
   });
