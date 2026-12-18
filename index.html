@@ -255,9 +255,9 @@ details.eqv[open] summary::after{transform:rotate(90deg)}
 
 /* Facturation */
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.tile{background:var(--surface);border-radius:16px;padding:12px 14px;display:grid;gap:4px;min-width:0}
+.tile{background:var(--surface);border-radius:16px;padding:12px;display:grid;gap:4px;min-width:0;align-content:start}
 .tile span{font-size:.8125rem;color:var(--muted);font-weight:500}
-.tile b{font-family:var(--f-round);font-size:clamp(1.15rem,5.2vw,1.75rem);font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile b{font-family:var(--f-round);font-size:clamp(1rem,4.3vw,1.75rem);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bclient{background:var(--surface);border-radius:var(--r);overflow:hidden}
 .bclient > button{appearance:none;border:0;background:transparent;width:100%;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;cursor:pointer;color:inherit}
 .bclient .bt{display:grid;gap:2px;min-width:0}
@@ -391,6 +391,14 @@ input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(-
 .srest{flex:1 1 100%;margin:0;font-size:.9375rem;color:var(--muted)}
 .srest b{color:var(--fg)}
 .sbill{flex:1 1 100%;display:grid;gap:10px}
+.tile-btn{border:0;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.tile-btn:disabled{cursor:default}
+.tile small{display:block;font-size:.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mlist{display:grid}
+.mrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:.5px solid var(--line)}
+.mrow:last-child{border-bottom:0}
+.mrow small{display:block}
+.bad{color:var(--bad)}
 .sbill .bsum{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.9375rem}
 .sbill .bpanel{display:grid;gap:10px;padding:12px;border-radius:12px;background:var(--fill)}
 
@@ -1149,7 +1157,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.20.0';
+const APP_VERSION = '1.21.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -2475,6 +2483,28 @@ function prodOptions(sel, custom) {
   const list = products();
   return `<option value="">Choisir…</option>` + list.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('') + (custom ? `<option value="__custom" ${sel === '__custom' ? 'selected' : ''}>Autre produit (hors liste)…</option>` : '');
 }
+/** Prix d'achat pro d'une marque/magasin, à garder sur la ligne (pour la marge ; jamais montré au client) */
+const costOf = v => (v && v.cost != null && v.cost !== '' && isFinite(+v.cost) ? { unitCost: +v.cost } : {});
+/** Coût unitaire d'une ligne produit : celui enregistré, sinon celui de la marque actuelle (lignes plus anciennes) */
+function lineCost(l) {
+  if (l.unitCost != null && isFinite(+l.unitCost)) return +l.unitCost;
+  const pr = Object.values(S.products).find(x => x && x.name === l.label);
+  const vs = pr && Array.isArray(pr.variants) ? pr.variants : [];
+  const v = l.variant ? vs.find(x => x.name === l.variant) : vs.length === 1 ? vs[0] : null;
+  return v && v.cost != null && v.cost !== '' && isFinite(+v.cost) ? +v.cost : null;
+}
+/** Marge du mois sur les produits, par produit */
+function productMargin(lines) {
+  const by = new Map(); let sold = 0, cost = 0, soldKnown = 0, unknown = 0;
+  lines.filter(l => l.kind === 'produit').forEach(l => {
+    const q = +l.qty || 0, pu = +l.unitPrice || 0, c = lineCost(l), k = l.label + (l.variant ? ' · ' + l.variant : '');
+    const r = by.get(k) || { name: l.label, variant: l.variant || '', qty: 0, unit: l.unit || '', sold: 0, cost: 0, unknown: 0 };
+    r.qty += q; r.sold += q * pu; sold += q * pu;
+    if (c == null) { r.unknown += q * pu; unknown += q * pu; } else { r.cost += q * c; cost += q * c; soldKnown += q * pu; }
+    by.set(k, r);
+  });
+  return { rows: [...by.values()].sort((a, b) => b.sold - a.sold), sold, cost, soldKnown, unknown, margin: soldKnown - cost };
+}
 const prodVariant = (p, vid) => { const vs = p && Array.isArray(p.variants) ? p.variants : []; return (vid && vs.find(v => v.id === vid)) || vs[0] || null; };
 const prodPrice = p => { if (!p) return null; const vs = Array.isArray(p.variants) ? p.variants.filter(v => v.price != null && v.price !== '') : []; if (vs.length) { const lo = Math.min(...vs.map(v => +v.price)), hi = Math.max(...vs.map(v => +v.price)); return lo === hi ? eur(lo) : `${eur(lo)} à ${eur(hi)}`; } return p.price != null && p.price !== '' ? eur(p.price) : null; };
 function rowsHtml(list, kind) {
@@ -2874,7 +2904,7 @@ function openValidation(stopId) {
       if (r.productId === '__custom') return { custom: true, productId: null, name: r.cname.trim(), used: null, usedUnit: '', packs: Math.max(1, Math.round(+r.packs || 1)), pack: '', price: L.num(r.cprice) };
       const pr = S.products[r.productId];
       const pv = prodVariant(pr, r.variant);
-      return { productId: r.productId, name: pr.name, used: L.num(r.used), usedUnit: pr.packUnit || '', packs: Math.round(+r.packs || 0), pack: packName(pr), price: pv ? +pv.price || 0 : +pr.price || 0, ...(pv ? { variant: pv.name } : {}) };
+      return { ...costOf(pv), productId: r.productId, name: pr.name, used: L.num(r.used), usedUnit: pr.packUnit || '', packs: Math.round(+r.packs || 0), pack: packName(pr), price: pv ? +pv.price || 0 : +pr.price || 0, ...(pv ? { variant: pv.name } : {}) };
     });
     const doses = [], autoNeeds = [], doseLines = [];
     state.sugg.filter(sg => sg.prod && sg.need != null).forEach(sg => {
@@ -2882,7 +2912,7 @@ function openValidation(stopId) {
       if (!(r.added > 0) && !sa.plan) return;
       const bill = sa.bill && sa.bill.on && r.added > 0 ? sa.bill : null;
       doses.push({ productId: sg.prod.id, name: sg.prod.name, needed: sg.need, added: r.added || 0, rest: r.rest, unit: sg.unit, ...(bill ? { billed: { qty: bill.qty, unit: packName(sg.prod), price: bill.price } } : {}) });
-      if (bill) { const v = vlist(sg.prod).find(x => x.id === bill.vid); doseLines.push({ kind: 'produit', label: sg.prod.name, qty: bill.qty, unit: packName(sg.prod), unitPrice: bill.price, ...(v ? { variant: v.name } : {}) }); }
+      if (bill) { const v = vlist(sg.prod).find(x => x.id === bill.vid); doseLines.push({ kind: 'produit', label: sg.prod.name, qty: bill.qty, unit: packName(sg.prod), unitPrice: bill.price, ...(v ? { variant: v.name } : {}), ...costOf(v) }); }
       if (r.added > 0) {
         const ex = products.find(x => !x.custom && x.productId === sg.prod.id);
         if (ex && ex.used == null) { ex.used = r.added; ex.usedUnit = sg.unit; }
@@ -2909,7 +2939,7 @@ function openValidation(stopId) {
     const line = (o, i) => ops.push(put('lines', vid + '-' + i, { poolId: p.id, ...(g2 ? { guest: g2 } : {}), month, date, source: 'visite', refId: vid, ...o }));
     let li = 0;
     line({ kind: ent ? 'passage' : 'ponctuel', label, qty: 1, unit: '', unitPrice: price }, li++);
-    products.filter(x => x.packs > 0).forEach(x => line({ kind: 'produit', label: x.name, qty: x.packs, unit: x.pack, unitPrice: x.price, ...(x.variant ? { variant: x.variant } : {}) }, li++));
+    products.filter(x => x.packs > 0).forEach(x => line({ kind: 'produit', label: x.name, qty: x.packs, unit: x.pack, unitPrice: x.price, ...(x.variant ? { variant: x.variant } : {}), ...(x.unitCost != null ? { unitCost: x.unitCost } : {}) }, li++));
     doseLines.forEach(o => line(o, li++)); // doses facturées avec le bouton « Facturer »
     state.needs.filter(r => r.productId).forEach(r => { const pr = S.products[r.productId]; ops.push(put('needs', uid(), { poolId: p.id, productId: r.productId, name: pr.name, qty: Math.max(1, Math.round(+r.packs || 1)), unit: packName(pr), note: (r.note || '').trim(), status: 'open', createdAt: Date.now() })); });
     autoNeeds.forEach(n => ops.push(put('needs', uid(), n)));
@@ -3549,7 +3579,7 @@ function openBuy(needId) {
     const x = prod(), v = chosen(), lid = uid();
     closeSheet();
     const ops = [
-      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: x ? x.name : n.name, qty, unit: pack(), unitPrice: price, ...(v ? { variant: v.name } : {}) }),
+      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: x ? x.name : n.name, qty, unit: pack(), unitPrice: price, ...(v ? { variant: v.name } : {}), ...costOf(v) }),
       upd('needs', needId, { status: 'bought', boughtAt: date, lineId: lid, qty, ...(x && x.id !== n.productId ? { productId: x.id, name: x.name } : {}) })
     ];
     await run(ops, 'Achat facturé · à apporter au prochain passage');
@@ -4060,7 +4090,7 @@ function viewBilling() {
   h += `<div class="tiles">
     <div class="tile"><span>Total du mois</span><b>${eur(total)}</b></div>
     <div class="tile"><span>Passages</span><b>${nPass}${nPonct ? ` <small class="muted">+ ${nPonct} ponct.</small>` : ''}</b></div>
-    <div class="tile"><span>Dont produits</span><b>${eur(prodTotal)}</b></div></div>
+    <button class="tile tile-btn" data-action="prod-margin" ${prodTotal ? '' : 'disabled'}><span>Dont produits</span><b>${eur(prodTotal)}</b>${(() => { const mg = productMargin(lines); return mg.soldKnown ? `<small class="muted">marge ${eur(mg.margin)}</small>` : ''; })()}</button></div>
     <p class="hint">Montants sans TVA (franchise en base). Sur tes factures : « TVA non applicable, art. 293 B du CGI ».</p>`;
   if (!lines.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>`; return h; }
   ids.forEach(pid => {
@@ -4326,7 +4356,7 @@ function openProduct(id) {
   });
   const f = $('#prform', el);
   const vars = (p.variants || []).map(v => ({ ...v }));
-  const varsHtml = () => vars.length ? vars.map((v, i) => `<div class="prow" data-vi="${i}"><label class="f"><span>Marque ou magasin</span><input data-vf="name" value="${esc(v.name || '')}" placeholder="Ex. : Bayrol, Leroy Merlin"></label><label class="f"><span>Prix de vente (€)</span><input data-vf="price" inputmode="decimal" value="${esc(String(v.price ?? '').replace('.', ','))}"></label><button type="button" class="icon-btn" data-v="var-del" aria-label="Retirer cette marque">${ICON.x}</button></div>`).join('') : '<p class="hint">Aucune marque : ajoute-en au moins une pour pouvoir facturer ce produit.</p>';
+  const varsHtml = () => vars.length ? vars.map((v, i) => `<div class="prow" data-vi="${i}"><label class="f"><span>Marque ou magasin</span><input data-vf="name" value="${esc(v.name || '')}" placeholder="Ex. : Bayrol, Leroy Merlin"></label><label class="f"><span>Prix de vente (€)</span><input data-vf="price" inputmode="decimal" value="${esc(String(v.price ?? '').replace('.', ','))}"></label><label class="f"><span>Prix d’achat pro (€) <small>(pour toi)</small></span><input data-vf="cost" inputmode="decimal" placeholder="facultatif" value="${esc(String(v.cost ?? '').replace('.', ','))}"></label><button type="button" class="icon-btn" data-v="var-del" aria-label="Retirer cette marque">${ICON.x}</button></div>`).join('') : '<p class="hint">Aucune marque : ajoute-en au moins une pour pouvoir facturer ce produit.</p>';
   const paintVars = () => { $('#pr-vars', el).innerHTML = varsHtml(); };
   paintVars();
   el.addEventListener('input', e => { const r = e.target.closest('[data-vi]'); if (r && e.target.dataset.vf) vars[+r.dataset.vi][e.target.dataset.vf] = e.target.value; });
@@ -4350,11 +4380,28 @@ function openProduct(id) {
     if (doc.calc === 'fixe' && !doc.dose) { toast('Renseigne la dose.', true); return; }
     const vbad = vars.find(v => (v.name || '').trim() && L.num(v.price) == null);
     if (vbad) { toast(`Indique le prix de la marque « ${vbad.name.trim()} ».`, true); return; }
-    doc.variants = vars.filter(v => (v.name || '').trim()).map(v => ({ id: v.id || uid(), name: v.name.trim(), price: L.num(v.price) }));
+    doc.variants = vars.filter(v => (v.name || '').trim()).map(v => { const c = L.num(v.cost); return { id: v.id || uid(), name: v.name.trim(), price: L.num(v.price), ...(c != null && c >= 0 ? { cost: c } : {}) }; });
     if (!doc.variants.length && p.price != null && p.price !== '') doc.price = p.price; // ancien prix unique, gardé tant qu'aucune marque n'est créée
     closeSheet();
     await run(put('products', id || uid(), doc), 'Produit enregistré');
   });
+}
+
+/** Ventes de produits du mois : vendu, prix d'achat pro, marge (écran pour toi, rien n'est envoyé au client) */
+function openProductMargin(m) {
+  const mg = productMargin(monthLines(m)), pct = v => (mg.soldKnown ? ` (${nf(v / mg.soldKnown * 100, 0)} %)` : '');
+  const row = r => {
+    const known = r.sold - r.unknown, mr = known - r.cost;
+    return `<div class="mrow"><div><b>${esc(r.name)}</b>${r.variant ? ` <small class="muted">${esc(r.variant)}</small>` : ''}<small class="muted">${nf(r.qty, 0)} × ${esc(r.unit || 'unité')} · vendu ${eur(r.sold)}${r.cost ? ` · achat ${eur(r.cost)}` : ''}</small></div>
+      <b class="${r.unknown ? 'muted' : mr < 0 ? 'bad' : ''}">${r.unknown && !known ? 'prix d’achat ?' : eur(mr)}</b></div>`;
+  };
+  openSheet({ title: `Produits – ${monthLabel(m)}`, html: `<div class="tiles">
+      <div class="tile"><span>Vendu</span><b>${eur(mg.sold)}</b></div>
+      <div class="tile"><span>Prix d’achat</span><b>${eur(mg.cost)}</b></div>
+      <div class="tile"><span>Marge</span><b class="${mg.margin < 0 ? 'bad' : ''}">${eur(mg.margin)}</b>${mg.soldKnown ? `<small class="muted">${pct(mg.margin).trim()}</small>` : ''}</div></div>
+    ${mg.unknown ? `<p class="hint">${eur(mg.unknown)} de ventes sans prix d’achat : ajoute le prix d’achat pro dans Réglages › Catalogue produits, sur chaque marque ou magasin, pour les compter dans la marge.</p>` : ''}
+    <section class="card"><div class="mlist">${mg.rows.map(row).join('')}</div></section>
+    <p class="hint">Visible par toi seulement : le prix d’achat n’apparaît ni sur les factures, ni dans les exports.</p>` });
 }
 
 /* ---------- Actions globales ---------- */
@@ -4416,6 +4463,7 @@ const ACTIONS = {
   'quote-open': b => openQuoteReady(b.dataset.id),
   'mac-quote-open': b => openMacQuote(b.dataset.id),
   'export-csv': () => exportCsv(),
+  'prod-margin': () => openProductMargin(UI.billMonth),
   'export-ardoise': () => exportArdoise(),
   'edit-settings': b => openSettings(b.dataset.sec),
   'interv': b => openInterv(b.dataset.id),
