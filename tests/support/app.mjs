@@ -64,7 +64,8 @@ export async function openApp({ signIn = true, routes = {} } = {}) {
     await page.fill('#glogin [name=pw]', 'secret0');
     await page.click('#glogin button[type=submit]');
     await page.waitForFunction(() => window.__T && window.__T.S.ready && document.getElementById('gate').hidden, null, { timeout: 15000 });
-    await page.evaluate(() => { const t = document.getElementById('tour'); if (t) t.hidden = true; });
+    // Le tuto de prise en main peut s'ouvrir après la connexion (selon la vitesse de la machine) : masqué pour de bon
+    await page.addStyleTag({ content: '#tour{display:none!important}' });
   }
   return {
     page, ctx, errors,
