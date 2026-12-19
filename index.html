@@ -259,6 +259,7 @@ details.eqv[open] summary::after{transform:rotate(90deg)}
 .tile span{font-size:.8125rem;color:var(--muted);font-weight:500}
 .tile b{font-family:var(--f-round);font-size:clamp(1rem,4.3vw,1.75rem);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bclient{background:var(--surface);border-radius:var(--r);overflow:hidden}
+.bsect{font-size:.8125rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:18px 2px 8px;font-weight:600}.bsect small{text-transform:none;letter-spacing:0;font-weight:400}
 .bclient > button{appearance:none;border:0;background:transparent;width:100%;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;cursor:pointer;color:inherit}
 .bclient .bt{display:grid;gap:2px;min-width:0}
 .bclient .bt strong{font-size:1.0625rem;font-weight:600}
@@ -917,7 +918,31 @@ window.L = (() => {
     if (v.mode === 'TTC') { const ht = sum / (1 + r); return { ht, tva: sum - ht, ttc: sum }; }
     return { ht: sum, tva: sum * r, ttc: sum * (1 + r) };
   }
-  return { pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
+  // Modes de facturation : quand les lignes d’un client arrivent dans « À facturer »
+  const quarterOf = m => { const [y, mo] = String(m).split('-').map(Number); const e = Math.ceil(mo / 3) * 3; return { start: `${y}-${pad(e - 2)}`, end: `${y}-${pad(e)}` }; };
+  // Forfait : l’entretien et la remise en route sont déjà facturés depuis le devis ; dépannages, produits et le reste se facturent au mois
+  const inForfait = l => l.kind === 'passage' || (l.kind === 'ponctuel' && /remise en route/i.test(l.label || ''));
+  function billing(m, lines, modeOf, keyOf) {
+    const by = {}, q = quarterOf(m), due = [], pending = [], cash = [];
+    lines.forEach(l => { const k = keyOf(l); (by[k] = by[k] || []).push(l); });
+    Object.keys(by).forEach(k => {
+      const ls = by[k], mode = modeOf(k);
+      if (mode === 'comptant') { const open = ls.filter(l => !l.cashAt); if (open.length) cash.push({ key: k, mode, lines: open }); return; }
+      if (mode === 'trimestrielle') {
+        const inQ = ls.filter(l => l.month >= q.start && l.month <= m); if (!inQ.length) return;
+        (m === q.end ? due : pending).push({ key: k, mode, lines: inQ, invKey: `${k}_${q.end}`, quarter: q }); return;
+      }
+      const mine = ls.filter(l => l.month === m); if (!mine.length) return;
+      if (mode === 'forfait') {
+        // Les produits posés le jour de la remise en route sont sur la 1re facture du forfait
+        const rr = new Set(mine.filter(l => l.kind === 'ponctuel' && inForfait(l)).map(l => l.date)), inc = l => inForfait(l) || (l.kind === 'produit' && rr.has(l.date));
+        due.push({ key: k, mode, lines: mine.filter(l => !inc(l)), included: mine.filter(inc), invKey: `${k}_${m}` }); return;
+      }
+      due.push({ key: k, mode: 'mensuelle', lines: mine, invKey: `${k}_${m}` });
+    });
+    return { due, pending, cash, quarter: q };
+  }
+  return { quarterOf, billing, inForfait, pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
 })();
 </script>
 
@@ -1157,7 +1182,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.22.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -2631,6 +2656,7 @@ function openValidation(stopId) {
       <div class="grid2"><label class="f"><span>Adresse</span><input name="gaddr" value="${esc(guest.address || '')}"></label><label class="f"><span>Téléphone</span><input name="gphone" type="tel" value="${esc(guest.phone || '')}"></label></div>
     </fieldset>` : ''}
     <div class="seg" role="radiogroup" aria-label="Type de passage" ${guest ? 'hidden' : ''}><label><input type="radio" name="type" value="entretien" ${state.type === 'entretien' ? 'checked' : ''}> Entretien</label><label><input type="radio" name="type" value="ponctuel" ${state.type === 'ponctuel' ? 'checked' : ''}> Intervention ponctuelle</label></div>
+    ${(() => { if (guest || billMode(p.id) !== 'comptant') return ''; const due = lineSum(cashLines(p.id)); return due > 0 ? `<div class="callout info" id="cash-due"><b>${esc(p.name)} te doit ${eur(due)}</b><p>Paiement comptant : pense à lui demander. Tu marques le règlement dans Facturation › « Encaissé ».</p></div>` : ''; })()}
     ${p.pendingNote && p.pendingNote.text ? `<div class="callout"><b>Rappel du dernier passage</b><p>${esc(p.pendingNote.text)}</p><label class="check"><input type="checkbox" name="noteDone"> C’est fait, retirer le rappel</label></div>` : ''}
     ${pn.bring.length || pn.buy.length ? `<div class="callout info"><b>Produits prévus pour ce client</b>${pn.bring.map(n => `<label class="check"><input type="checkbox" data-bring="${n.id}" checked> Apporté : ${esc(needTxt(n))}</label>`).join('')}${pn.buy.length ? `<p>Encore à acheter : ${esc(pn.buy.map(needTxt).join(' · '))}</p>` : ''}${pn.bring.length ? '<small>Décoche ce que tu n’as pas apporté : ça restera « à apporter ».</small>' : ''}</div>` : ''}
     ${eqAlerts.length ? `<div class="callout">${eqAlerts.map(x => `<p><b>${esc(eqLabel(x.e))}</b> : ${eqAlertTxt(x.d)}</p>`).join('')}</div>` : ''}
@@ -3281,6 +3307,11 @@ function openPoolForm(id) {
         <div class="f"><span>Jours préférés <small>(aucun = tous les jours de tournée)</small></span><div class="daypick">${[1, 2, 3, 4, 5, 6, 7].map(d => `<label><input type="checkbox" name="prefDays" value="${d}" ${(p.prefDays || []).map(Number).includes(d) ? 'checked' : ''}><span>${DOW[d]}</span></label>`).join('')}</div></div>
         <div class="grid2"><label class="f"><span>Durée d’entretien (min)</span><input name="duration" inputmode="numeric" value="${esc(p.duration ?? '')}"></label><label class="f"><span>Prix du passage (${priceLabel()})</span><input name="price" inputmode="decimal" value="${esc(p.price ?? '')}"></label></div>
       </fieldset>
+      <fieldset><legend>Facturation</legend>
+        <label class="f"><span>Mode de facturation</span><select name="billing">${Object.entries(BILL_MODES).map(([k, t]) => `<option value="${k}" ${(p.billing || 'mensuelle') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <p class="hint" id="bill-hint"></p>
+        <div class="grid2" id="forfait-box" hidden><label class="f"><span>Début du forfait</span><input name="forfaitStart" type="month" value="${esc(p.forfaitStart || '')}"></label><label class="f"><span>Passages prévus au devis</span><input name="forfaitPlanned" inputmode="numeric" value="${esc(p.forfaitPlanned ?? '')}"></label></div>
+      </fieldset>
       <fieldset><legend>Accès</legend>
         <div class="grid2"><label class="f"><span>Code portail</span><input name="gate" value="${esc(acc.gate || '')}" autocomplete="off"></label><label class="f"><span>Local technique</span><input name="local" value="${esc(acc.local || '')}" placeholder="Emplacement"></label></div>
         <div class="grid2"><label class="f"><span>Clés</span><input name="keys" value="${esc(acc.keys || '')}"></label><label class="f"><span>Animaux</span><input name="animals" value="${esc(acc.animals || '')}"></label></div>
@@ -3296,6 +3327,14 @@ function openPoolForm(id) {
   const f = $('#pform', el);
   const gpsHint = () => { const g = L.parseGps(f.elements.gps.value), hEl = $('#gps-hint', el); if (!f.elements.gps.value.trim()) return; hEl.textContent = g ? `Lu : ${g.lat}, ${g.lng}` : 'Format non reconnu. Exemple : 43.27268, 6.58012'; hEl.style.color = g ? 'var(--ok)' : 'var(--bad)'; };
   gpsHint();
+  const BILL_HINT = {
+    mensuelle: 'Ses passages arrivent dans « À facturer » le mois où ils sont faits.',
+    trimestrielle: 'Une facture par trimestre (janv.–mars, avr.–juin, juil.–sept., oct.–déc.) : ses passages restent « En cours » jusqu’au dernier mois du trimestre.',
+    comptant: 'Il paie quand tu le vois : pas de facture sur le Mac, ce qu’il doit s’additionne de mois en mois jusqu’à ce que tu touches « Encaissé ».',
+    forfait: 'Entretien et remise en route payés d’avance (tes 2 factures faites depuis le devis) : ils ne repassent pas dans « À facturer », ni les produits posés le jour de la remise en route. Les autres produits et les dépannages restent facturés chaque mois.'
+  };
+  const billUi = () => { const m = f.elements.billing.value; $('#bill-hint', el).textContent = BILL_HINT[m] || ''; $('#forfait-box', el).hidden = m !== 'forfait'; };
+  billUi(); f.elements.billing.addEventListener('change', billUi);
   el.addEventListener('input', e => {
     const t = e.target, row = t.closest('.prow');
     if (row && $('#eqrows', el).contains(row)) {
@@ -3353,6 +3392,7 @@ function openPoolForm(id) {
         freqByMonth: Array.from({ length: 12 }, (_, i) => +f.elements['fm' + i].value), monthWeek: +v('monthWeek') || 1, parity: +v('parity'),
         prefDays: $$('[name="prefDays"]:checked', f).map(i => +i.value),
         duration: L.num(v('duration')) || 40, price: L.num(v('price')),
+        billing: v('billing') || 'mensuelle', forfaitStart: v('billing') === 'forfait' ? v('forfaitStart') : '', forfaitPlanned: v('billing') === 'forfait' ? (L.num(v('forfaitPlanned')) || null) : null,
         access: { gate: v('gate'), local: v('local'), keys: v('keys'), animals: v('animals'), contact: v('contact') },
         equipment: state.equipment.map(({ prec, ...e }) => { const i0 = String(e.installed || '').trim(); return { ...e, model: (e.model || '').trim(), installed: prec === 'annee' ? (/^\d{4}$/.test(i0) ? i0 : '') : prec === 'mois' ? (/^\d{4}-\d{2}/.test(i0) ? i0.slice(0, 7) : '') : '', life: L.num(e.life) }; }),
         photoId: state.photoId, notes: v('notes')
@@ -4083,8 +4123,6 @@ function viewBilling() {
   const total = lines.reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
   const prodTotal = lines.filter(l => l.kind === 'produit').reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
   const nPass = lines.filter(l => l.kind === 'passage').length, nPonct = lines.filter(l => l.kind === 'ponctuel').length;
-  const by = {}; lines.forEach(l => { const k = lineKey(l); (by[k] = by[k] || []).push(l); });
-  const ids = Object.keys(by).sort((a, b) => billName(a, by[a]).localeCompare(billName(b, by[b]), 'fr'));
   let h = billSwitch() + `<div class="weekbar"><div class="monthnav"><button class="icon-btn" data-action="bill-month" data-delta="-1" aria-label="Mois précédent">${ICON.left}</button><strong>${monthLabel(m)}</strong><button class="icon-btn" data-action="bill-month" data-delta="1" aria-label="Mois suivant">${ICON.right}</button></div>
     <div class="weekactions"><button class="btn sm primary" data-action="new-quote">Nouveau devis</button><button class="btn sm ghost" data-action="add-line">+ Ligne manuelle</button><button class="btn sm ghost" data-action="export-csv" ${lines.length ? '' : 'disabled'}>Exporter en CSV</button></div></div>`;
   h += `<div class="tiles">
@@ -4092,20 +4130,46 @@ function viewBilling() {
     <div class="tile"><span>Passages</span><b>${nPass}${nPonct ? ` <small class="muted">+ ${nPonct} ponct.</small>` : ''}</b></div>
     <button class="tile tile-btn" data-action="prod-margin" ${prodTotal ? '' : 'disabled'}><span>Dont produits</span><b>${eur(prodTotal)}</b>${(() => { const mg = productMargin(lines); return mg.soldKnown ? `<small class="muted">marge ${eur(mg.margin)}</small>` : ''; })()}</button></div>
     <p class="hint">Montants sans TVA (franchise en base). Sur tes factures : « TVA non applicable, art. 293 B du CGI ».</p>`;
-  if (!lines.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>`; return h; }
-  ids.forEach(pid => {
-    const ls = by[pid].sort((a, b) => (a.date || '').localeCompare(b.date || '')), isGuest = pid.startsWith('g:');
-    const sum = ls.reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
-    const inv = S.invoiced[`${pid}_${m}`], open = UI.openBill[pid];
-    const np = ls.filter(l => l.kind === 'passage').length, npo = ls.filter(l => l.kind === 'ponctuel').length, npr = ls.filter(l => l.kind === 'produit').length;
-    h += `<section class="bclient"><button data-action="bill-toggle" data-id="${pid}" aria-expanded="${open ? 'true' : 'false'}"><span class="bt"><strong>${esc(billName(pid, ls))}</strong><span class="muted sm">${[isGuest ? 'sans fiche' : '', np ? `${np} passage${np > 1 ? 's' : ''}` : '', npo ? `${npo} ponctuel${npo > 1 ? 's' : ''}` : '', npr ? `${npr} produit${npr > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="bsum">${eur(sum)}</span>${inv ? '<span class="badge ok">Facturé</span>' : '<span class="badge">À facturer</span>'}</span></button>
-      ${open ? `<div class="bdetail"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Libellé</th><th class="r">Qté</th><th class="r">PU</th><th class="r">Total</th><th></th></tr></thead><tbody>
-        ${ls.map(l => `<tr><td>${l.date ? shortDate(l.date) : ''}</td><td>${esc(l.label)}${l.source === 'achat' ? ' <small class="muted">(achat)</small>' : ''}</td><td class="r">${nf(l.qty, 2)}${l.unit ? ' × ' + esc(l.unit) : ''}</td><td class="r">${eur(l.unitPrice)}</td><td class="r">${eur((+l.qty || 0) * (+l.unitPrice || 0))}</td><td class="r"><button class="icon-btn" data-action="line-del" data-id="${l.id}" aria-label="Supprimer la ligne">${ICON.x}</button></td></tr>`).join('')}
-      </tbody></table></div>
-      <div class="row-actions"><button class="btn sm ${inv ? 'ghost' : 'primary'}" data-action="bill-invoiced" data-id="${pid}">${inv ? 'Marquer non facturé' : 'Marquer comme facturé'}</button><button class="btn sm ghost" data-action="add-line" data-pool="${pid}">+ Ligne</button></div></div>` : ''}
-    </section>`;
-  });
+  const plan = L.billing(m, allLines(), billMode, lineKey), byName = (x, y) => billName(x.key, x.lines).localeCompare(billName(y.key, y.lines), 'fr');
+  if (!plan.due.length && !plan.pending.length && !plan.cash.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>`; return h; }
+  if (plan.due.length) h += `<h2 class="bsect">À facturer en ${monthLabel(m)}</h2>` + plan.due.sort(byName).map(g => billCard(g, 'due')).join('');
+  if (plan.cash.length) h += `<h2 class="bsect">À encaisser · comptant <small class="muted">tous mois confondus</small></h2>` + plan.cash.sort(byName).map(g => billCard(g, 'cash')).join('');
+  if (plan.pending.length) h += `<h2 class="bsect">En cours · trimestriel <small class="muted">à facturer fin ${MONTHS[+plan.quarter.end.slice(5) - 1]}</small></h2>` + plan.pending.sort(byName).map(g => billCard(g, 'pending')).join('');
   return h;
+}
+const BILL_MODES = { mensuelle: 'Mensuelle', trimestrielle: 'Trimestrielle', comptant: 'Comptant', forfait: 'Forfait payé d’avance' };
+const billMode = k => { const p = S.pools[k]; return p && BILL_MODES[p.billing] ? p.billing : 'mensuelle'; };
+const allLines = () => [...Object.values(S.lines), ...Object.values(S.extraLines)];
+const lineSum = ls => ls.reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
+const cashLines = k => allLines().filter(l => lineKey(l) === k && !l.cashAt);
+const quarterTxt = q => `${MONTHS[+q.start.slice(5) - 1]}–${MONTHS[+q.end.slice(5) - 1]}`;
+function forfaitInfo(k) {
+  const p = S.pools[k]; if (!p || p.billing !== 'forfait' || !p.forfaitStart) return null;
+  const end = L.addMonths(p.forfaitStart, 11);
+  const done = allLines().filter(l => lineKey(l) === k && l.kind === 'passage' && l.month >= p.forfaitStart && l.month <= end).reduce((a, l) => a + (+l.qty || 0), 0);
+  return { done, planned: +p.forfaitPlanned || 0 };
+}
+function billCard(g, sect) {
+  const k = g.key, byDate = (a, b) => (a.date || '').localeCompare(b.date || '');
+  const ls = g.lines.slice().sort(byDate), inc = (g.included || []).slice().sort(byDate), isGuest = k.startsWith('g:');
+  const sum = lineSum(ls), open = UI.openBill[k], inv = sect === 'due' && S.invoiced[g.invKey];
+  const cnt = (arr, kind, one) => { const n = arr.filter(l => l.kind === kind).length; return n ? `${n} ${one}${n > 1 ? 's' : ''}` : ''; };
+  const ff = g.mode === 'forfait' ? forfaitInfo(k) : null;
+  const tags = [isGuest ? 'sans fiche' : '', g.mode === 'trimestrielle' ? quarterTxt(g.quarter) : '', g.mode === 'comptant' ? 'comptant' : '',
+    cnt(ls, 'passage', 'passage'), cnt(ls, 'ponctuel', 'ponctuel'), cnt(ls, 'produit', 'produit'),
+    inc.length ? `${inc.length} inclus au forfait` : '', ff && ff.planned ? `forfait ${ff.done}/${ff.planned} passages` : ''].filter(Boolean).join(' · ');
+  const badge = sect === 'cash' ? '<span class="badge warn">À encaisser</span>' : sect === 'pending' ? `<span class="badge">Fin ${MONTHS[+g.quarter.end.slice(5) - 1]}</span>` : !ls.length ? '<span class="badge ok">Inclus</span>' : inv ? '<span class="badge ok">Facturé</span>' : '<span class="badge">À facturer</span>';
+  const row = (l, included) => `<tr${included ? ' class="muted"' : ''}><td>${l.date ? shortDate(l.date) : ''}</td><td>${esc(l.label)}${l.source === 'achat' ? ' <small class="muted">(achat)</small>' : ''}${included ? ' <small>(inclus au forfait)</small>' : ''}</td><td class="r">${nf(l.qty, 2)}${l.unit ? ' × ' + esc(l.unit) : ''}</td><td class="r">${included ? '—' : eur(l.unitPrice)}</td><td class="r">${included ? '—' : eur((+l.qty || 0) * (+l.unitPrice || 0))}</td><td class="r"><button class="icon-btn" data-action="line-del" data-id="${l.id}" aria-label="Supprimer la ligne">${ICON.x}</button></td></tr>`;
+  const act = sect === 'cash' ? `<button class="btn sm primary" data-action="bill-cash" data-id="${esc(k)}">Encaissé · ${eur(sum)}</button>`
+    : sect === 'due' && ls.length ? `<button class="btn sm ${inv ? 'ghost' : 'primary'}" data-action="bill-invoiced" data-key="${esc(g.invKey)}">${inv ? 'Marquer non facturé' : 'Marquer comme facturé'}</button>` : '';
+  const note = sect === 'pending' ? `<p class="hint">Facture groupée ${quarterTxt(g.quarter)} : elle passera dans « À facturer » en ${MONTHS[+g.quarter.end.slice(5) - 1]}.</p>`
+    : sect === 'cash' ? '<p class="hint">Pas de facture sur le Mac. Touche « Encaissé » quand il te règle : ces lignes disparaissent, les suivantes repartent de zéro.</p>' : '';
+  return `<section class="bclient"><button data-action="bill-toggle" data-id="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}"><span class="bt"><strong>${esc(billName(k, ls.length ? ls : inc))}</strong><span class="muted sm">${tags}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="bsum">${eur(sum)}</span>${badge}</span></button>
+    ${open ? `<div class="bdetail"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Libellé</th><th class="r">Qté</th><th class="r">PU</th><th class="r">Total</th><th></th></tr></thead><tbody>
+      ${ls.map(l => row(l, false)).join('')}${inc.map(l => row(l, true)).join('')}
+    </tbody></table></div>${note}
+    <div class="row-actions">${act}<button class="btn sm ghost" data-action="add-line" data-pool="${esc(k)}">+ Ligne</button></div></div>` : ''}
+  </section>`;
 }
 function openAddLine(poolId) {
   const pl = pools();
@@ -4137,8 +4201,9 @@ function openAddLine(poolId) {
   });
 }
 function ardoiseExport(m) {
-  const lines = monthLines(m), by = {};
-  lines.forEach(l => { const k = lineKey(l); (by[k] = by[k] || []).push(l); });
+  // Mêmes règles que l’onglet : trimestriels en fin de trimestre, rien pour les clients comptant, passages des forfaits exclus
+  const by = {}, inv = {};
+  L.billing(m, allLines(), billMode, lineKey).due.forEach(g => { if (g.lines.length) { by[g.key] = g.lines; inv[g.key] = g.invKey; } });
   const [y, mo] = m.split('-').map(Number);
   const last = `${m}-${L.pad(new Date(y, mo, 0).getDate())}`;
   const cents = v => Math.round((+v || 0) * 100);
@@ -4156,7 +4221,7 @@ function ardoiseExport(m) {
     }));
     return {
       client: { ardoiseId: p.ardoiseRef || null, name: p.name || 'Client archivé', address: p.address || '', email: p.email || '', phone: p.phone || '', withoutFile: pid.startsWith('g:') },
-      date: last, month: m, alreadyInvoiced: !!S.invoiced[`${pid}_${m}`],
+      date: last, month: m, alreadyInvoiced: !!S.invoiced[inv[pid]],
       lines: out, total: out.reduce((a, l) => a + Math.round(l.quantity * l.unitPrice), 0)
     };
   });
@@ -4453,7 +4518,12 @@ const ACTIONS = {
   'need-del': async b => { if (!armed(b, 'Confirmer')) return; await run(del('needs', b.dataset.id), 'Besoin supprimé'); },
   'bill-month': b => { UI.billMonth = L.addMonths(UI.billMonth, +b.dataset.delta); render(); },
   'bill-toggle': b => { UI.openBill[b.dataset.id] = !UI.openBill[b.dataset.id]; render(); },
-  'bill-invoiced': async b => { const k = `${b.dataset.id}_${UI.billMonth}`; await run(S.invoiced[k] ? del('invoiced', k) : put('invoiced', k, { at: new Date().toISOString() })); },
+  'bill-invoiced': async b => { const k = b.dataset.key; await run(S.invoiced[k] ? del('invoiced', k) : put('invoiced', k, { at: new Date().toISOString() })); },
+  'bill-cash': async b => {
+    const ls = cashLines(b.dataset.id); if (!ls.length || !armed(b, `Confirmer ${eur(lineSum(ls))}`)) return;
+    const at = today(); ls.forEach(l => { if (S.extraLines[l.id]) S.extraLines[l.id] = { ...l, cashAt: at }; });
+    await run(ls.map(l => upd('lines', l.id, { cashAt: at })), `Encaissé : ${eur(lineSum(ls))}`);
+  },
   'line-del': async b => { if (!armed(b, 'Suppr.')) return; const id = b.dataset.id; if (S.extraLines[id]) delete S.extraLines[id]; await run(del('lines', id), 'Ligne supprimée'); },
   'add-line': b => openAddLine(b.dataset.pool || null),
   'new-quote': () => openQuote(),

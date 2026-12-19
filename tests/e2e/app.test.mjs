@@ -297,6 +297,65 @@ describe('facturer une dose', () => {
   });
 });
 
+describe('modes de facturation', () => {
+  test('comptant : cumul tous mois, rappel au passage, Encaissé ; trimestriel groupé ; réglage sur la fiche', async () => {
+    const app = await openApp();
+    const m = await app.T(T => T.today().slice(0, 7));
+    const prev = await app.T(T => { const [y, mo] = T.today().split('-').map(Number); return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, '0')}`; });
+    const pool = (name, billing) => ({ active: true, name, address: 'Gassin', volume: 50, filtration: 'sable', treatment: 'chlore', freqByMonth: Array(12).fill(1), price: 70, duration: 40, createdAt: 1, ...(billing ? { billing } : {}) });
+    await app.remote('pools/tx', pool('M. TAXIL Jean', 'comptant'));
+    await app.remote('pools/ho', pool('Mme HOET Anne', 'trimestrielle'));
+    await app.remote('pools/mn', pool('M. MENSUEL Paul'));
+    const line = (poolId, month, day) => ({ poolId, month, date: `${month}-${day}`, kind: 'passage', source: 'visite', label: 'Entretien', qty: 1, unit: '', unitPrice: 70 });
+    await app.remote('lines/tx1', line('tx', prev, '10'));
+    await app.remote('lines/tx2', line('tx', m, '02'));
+    await app.remote('lines/ho1', line('ho', m, '03'));
+    await app.remote('lines/mn1', line('mn', m, '04'));
+    await app.page.waitForFunction(() => window.__T.S.lines.mn1 && window.__T.S.pools.tx);
+    // Rappel en validant le passage de M. Taxil
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.click('text=M. TAXIL Jean');
+    await app.page.click('[data-action=pool-visit]');
+    assert.match(await app.page.locator('#cash-due').innerText(), /te doit 140,00/);
+    await app.page.keyboard.press('Escape');
+    await app.page.waitForTimeout(400);
+    // Onglet Facturation : trois blocs
+    await app.page.click('.tabs [data-tab=facturation]');
+    const view = () => app.page.locator('#view').innerText();
+    const quarterEnd = +m.slice(5) % 3 === 0;
+    const txt = await view();
+    assert.match(txt, /À ENCAISSER · COMPTANT[\s\S]*M\. TAXIL Jean[\s\S]*140,00/i);
+    assert.match(txt, quarterEnd ? /À FACTURER[\s\S]*Mme HOET Anne[\s\S]*À ENCAISSER/i : /EN COURS · TRIMESTRIEL[\s\S]*Mme HOET Anne/i);
+    assert.match(txt, /À FACTURER[\s\S]*M\. MENSUEL Paul[\s\S]*À ENCAISSER/i);
+    // Encaissé : confirmation, puis plus rien à encaisser
+    await app.page.click('[data-action=bill-toggle][data-id=tx]');
+    await app.page.click('[data-action=bill-cash]');
+    await app.page.click('[data-action=bill-cash]');
+    await app.page.waitForFunction(() => window.__T.S.lines.tx1.cashAt && window.__T.S.lines.tx2.cashAt);
+    await app.page.waitForFunction(() => !/TAXIL/.test(document.getElementById('view').innerText));
+    // Une nouvelle ligne après l’encaissement repart de zéro
+    await app.remote('lines/tx3', line('tx', m, '20'));
+    await app.page.waitForFunction(() => /TAXIL[\s\S]*70,00/.test(document.getElementById('view').innerText));
+    // Réglage sur la fiche : forfait
+    await app.T(T => T.UI.poolId = 'mn');
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.click('text=M. MENSUEL Paul');
+    await app.page.click('[data-action=edit-pool]');
+    assert.equal(await app.page.locator('#forfait-box').isHidden(), true);
+    await app.page.selectOption('.sheet [name=billing]', 'forfait');
+    assert.equal(await app.page.locator('#forfait-box').isHidden(), false);
+    await app.page.fill('.sheet [name=forfaitStart]', m);
+    await app.page.fill('.sheet [name=forfaitPlanned]', '26');
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => window.__T.S.pools.mn.billing === 'forfait');
+    assert.equal(await app.T(T => T.S.pools.mn.forfaitPlanned), 26);
+    await app.page.click('.tabs [data-tab=facturation]');
+    assert.match(await view(), /M\. MENSUEL Paul[\s\S]*1 inclus au forfait · forfait 1\/26 passages[\s\S]*Inclus/);
+    noErrors(app);
+    await app.close();
+  });
+});
+
 describe('devis', () => {
   test('devis d’entretien : mois sans année, PDF, enregistré', async () => {
     const app = await openApp();

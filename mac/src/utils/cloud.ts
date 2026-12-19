@@ -3,6 +3,7 @@
 // il écrit les produits, les marques « facturé » et une copie de ses réglages (users/<uid>/mac/*).
 
 import { getApps, initializeApp } from "firebase/app";
+import { dueByClient } from "src/utils/billing";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { collection, deleteDoc, doc, getDocs, initializeFirestore, onSnapshot, query, setDoc, where, type Unsubscribe } from "firebase/firestore";
 
@@ -207,9 +208,10 @@ export const clientName = (s: CloudState, key: string, lines: any[] = []) => {
 
 /** Document au format « tournee-ardoise » v1, identique à l'export du téléphone */
 export const buildMonth = (s: CloudState, month: string) => {
+  const due = dueByClient(s.pools, Object.values(s.lines), month, lineKey);
   const byClient: Record<string, any[]> = {};
-  monthLines(s, month).forEach((l: any) => {
-    (byClient[lineKey(l)] = byClient[lineKey(l)] || []).push(l);
+  Object.entries(due).forEach(([key, d]) => {
+    byClient[key] = d.lines;
   });
   const [y, mo] = month.split("-").map(Number);
   const last = `${month}-${pad(new Date(y, mo, 0).getDate())}`;
@@ -259,7 +261,7 @@ export const buildMonth = (s: CloudState, month: string) => {
         },
         date: last,
         month,
-        alreadyInvoiced: !!s.invoiced[`${key}_${month}`],
+        alreadyInvoiced: !!s.invoiced[due[key].invKey],
         lines: out,
         total: out.reduce((a, l) => a + Math.round(l.quantity * l.unitPrice), 0),
       };
