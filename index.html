@@ -919,12 +919,14 @@ window.L = (() => {
     return { ht: sum, tva: sum * r, ttc: sum * (1 + r) };
   }
   // Modes de facturation : quand les lignes d’un client arrivent dans « À facturer »
+  // Une ligne à 0 € (geste offert, passage gratuit) ne s’affiche pas en facturation et ne part pas sur le Mac
+  const billable = l => Math.round((+l.qty || 0) * (+l.unitPrice || 0) * 100) !== 0;
   const quarterOf = m => { const [y, mo] = String(m).split('-').map(Number); const e = Math.ceil(mo / 3) * 3; return { start: `${y}-${pad(e - 2)}`, end: `${y}-${pad(e)}` }; };
   // Forfait : l’entretien et la remise en route sont déjà facturés depuis le devis ; dépannages, produits et le reste se facturent au mois
   const inForfait = l => l.kind === 'passage' || (l.kind === 'ponctuel' && /remise en route/i.test(l.label || ''));
   function billing(m, lines, modeOf, keyOf) {
     const by = {}, q = quarterOf(m), due = [], pending = [], cash = [];
-    lines.forEach(l => { const k = keyOf(l); (by[k] = by[k] || []).push(l); });
+    lines.filter(billable).forEach(l => { const k = keyOf(l); (by[k] = by[k] || []).push(l); });
     Object.keys(by).forEach(k => {
       const ls = by[k], mode = modeOf(k);
       if (mode === 'comptant') { const open = ls.filter(l => !l.cashAt); if (open.length) cash.push({ key: k, mode, lines: open }); return; }
@@ -942,7 +944,7 @@ window.L = (() => {
     });
     return { due, pending, cash, quarter: q };
   }
-  return { quarterOf, billing, inForfait, pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
+  return { billable, quarterOf, billing, inForfait, pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
 })();
 </script>
 
@@ -1143,7 +1145,7 @@ function knownGuests() {
 function billName(key, ls) { const p = S.pools[key]; if (p) return p.name; const g = (ls || []).find(l => l.guest); return g ? g.guest.name : 'Client archivé'; }
 const isWinter = p => !!(p && p.treatment === 'electrolyseur' && p.elecWinter);
 const trtShort = p => p ? (isWinter(p) ? 'Électrolyseur en hivernage' : (TRT_SHORT[p.treatment] || '')) : '';
-const monthLines = m => [...Object.values(S.lines), ...Object.values(S.extraLines)].filter(l => l.month === m);
+const monthLines = m => [...Object.values(S.lines), ...Object.values(S.extraLines)].filter(l => l.month === m && L.billable(l));
 
 /* ---------- Écritures ---------- */
 const strip = o => JSON.parse(JSON.stringify(o));
@@ -1182,7 +1184,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.22.0';
+const APP_VERSION = '1.22.1';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -4141,7 +4143,7 @@ const BILL_MODES = { mensuelle: 'Mensuelle', trimestrielle: 'Trimestrielle', com
 const billMode = k => { const p = S.pools[k]; return p && BILL_MODES[p.billing] ? p.billing : 'mensuelle'; };
 const allLines = () => [...Object.values(S.lines), ...Object.values(S.extraLines)];
 const lineSum = ls => ls.reduce((a, l) => a + (+l.qty || 0) * (+l.unitPrice || 0), 0);
-const cashLines = k => allLines().filter(l => lineKey(l) === k && !l.cashAt);
+const cashLines = k => allLines().filter(l => lineKey(l) === k && !l.cashAt && L.billable(l));
 const quarterTxt = q => `${MONTHS[+q.start.slice(5) - 1]}–${MONTHS[+q.end.slice(5) - 1]}`;
 function forfaitInfo(k) {
   const p = S.pools[k]; if (!p || p.billing !== 'forfait' || !p.forfaitStart) return null;

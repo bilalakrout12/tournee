@@ -9,7 +9,8 @@ const L = loadLogic();
 const pools = { men: {}, hoet: { billing: 'trimestrielle' }, taxil: { billing: 'comptant' }, ff: { billing: 'forfait' } };
 const P = (poolId, month, day, o = {}) => ({ id: `${poolId}-${month}-${day}-${o.kind || 'passage'}`, poolId, month, date: `${month}-${day}`, kind: 'passage', label: 'Entretien', qty: 1, unitPrice: 70, ...o });
 const lines = [
-  P('men', '2026-05', '04'), P('men', '2026-06', '02'),
+  P('men', '2026-05', '04'), P('men', '2026-06', '02'), P('men', '2026-05', '09', { kind: 'ponctuel', label: 'Contrôle offert', unitPrice: 0 }),
+  P('taxil', '2026-05', '12', { unitPrice: 0 }),
   P('hoet', '2026-04', '07'), P('hoet', '2026-05', '05'), P('hoet', '2026-06', '09'), P('hoet', '2026-07', '01'),
   P('taxil', '2026-03', '10', { cashAt: '2026-03-20' }), P('taxil', '2026-04', '14'), P('taxil', '2026-06', '11'),
   P('ff', '2026-04', '01', { kind: 'ponctuel', label: 'Remise en route', unitPrice: 180 }),
@@ -27,6 +28,12 @@ describe('modes de facturation', () => {
   test('trimestres civils', () => {
     assert.deepEqual(quarterOf('2026-05'), { start: '2026-04', end: '2026-06' });
     assert.deepEqual(L.quarterOf('2026-12'), { start: '2026-10', end: '2026-12' });
+  });
+
+  test('ligne à 0 € : n’apparaît nulle part (ni à facturer, ni à encaisser)', () => {
+    assert.equal(L.billable({ qty: 1, unitPrice: 0 }), false);
+    assert.equal(L.billable({ qty: 1, unitPrice: -10 }), true, 'une remise négative reste');
+    assert.ok(!L.billing('2026-05', lines, modeOf, key).cash[0].lines.some(l => l.unitPrice === 0));
   });
 
   test('mensuel : le mois seulement', () => {

@@ -3,7 +3,7 @@
 // il écrit les produits, les marques « facturé » et une copie de ses réglages (users/<uid>/mac/*).
 
 import { getApps, initializeApp } from "firebase/app";
-import { dueByClient } from "src/utils/billing";
+import { billable, dueByClient } from "src/utils/billing";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { collection, deleteDoc, doc, getDocs, initializeFirestore, onSnapshot, query, setDoc, where, type Unsubscribe } from "firebase/firestore";
 
@@ -197,7 +197,7 @@ const dayMonth = (iso: string) => {
   return `${n === 1 ? "1er" : n} ${MONTHS[date.getMonth()]}`;
 };
 
-export const monthLines = (s: CloudState, month: string) => Object.values(s.lines).filter((l: any) => l.month === month);
+export const monthLines = (s: CloudState, month: string) => Object.values(s.lines).filter((l: any) => l.month === month && billable(l));
 
 export const clientName = (s: CloudState, key: string, lines: any[] = []) => {
   const pool = s.pools[key];

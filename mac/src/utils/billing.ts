@@ -8,6 +8,9 @@ export type BillMode = "mensuelle" | "trimestrielle" | "comptant" | "forfait";
 const MODES: string[] = ["mensuelle", "trimestrielle", "comptant", "forfait"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** Une ligne à 0 € ne s'affiche pas en facturation et ne part sur aucune facture */
+export const billable = (l: any) => Math.round((Number(l.qty) || 0) * (Number(l.unitPrice) || 0) * 100) !== 0;
+
 export const billModeOf = (pools: Record<string, any>, key: string): BillMode => {
   const m = pools[key]?.billing;
   return MODES.includes(m) ? (m as BillMode) : "mensuelle";
@@ -23,7 +26,7 @@ export const inForfait = (l: any) => l.kind === "passage" || (l.kind === "ponctu
 
 export const dueByClient = (pools: Record<string, any>, lines: any[], month: string, keyOf: (l: any) => string) => {
   const all: Record<string, any[]> = {};
-  lines.forEach((l) => {
+  lines.filter(billable).forEach((l) => {
     (all[keyOf(l)] = all[keyOf(l)] || []).push(l);
   });
   const q = quarterOf(month);
