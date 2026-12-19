@@ -317,9 +317,20 @@ describe('prix d’achat saisi hors Réglages', () => {
     await app.page.fill('.prow[data-i="1"] [data-f=cname]', 'Joint de pompe');
     await app.page.fill('.prow[data-i="1"] [data-f=cprice]', '15');
     await app.page.fill('.prow[data-i="1"] [data-f=ccost]', '6');
+    // Besoin produit « autre » depuis la fiche du passage, créé au catalogue
+    await app.page.click('.sheet [data-v=add-need]');
+    await app.page.selectOption('.prow[data-kind=need] select[data-f=productId]', '__custom');
+    await app.page.fill('.prow[data-kind=need] [data-f=cname]', 'Anti-calcaire');
+    await app.page.fill('.prow[data-kind=need] [data-f=cpack]', 'Bidon 2 L');
+    await app.page.fill('.prow[data-kind=need] [data-f=ccost]', '9');
+    await app.page.check('.prow[data-kind=need] [data-f=ccreate]');
     await fillVisit(app.page);
     await app.page.click('.sheet [data-v=save]');
     await app.page.waitForFunction(() => Object.values(window.__T.S.lines).filter(l => l.poolId === 'pa' && l.kind === 'produit').length === 2);
+    await app.page.waitForFunction(() => Object.values(window.__T.S.needs).some(n => n.poolId === 'pa' && n.name === 'Anti-calcaire'));
+    const nd = await app.T(T => Object.values(T.S.needs).find(n => n.name === 'Anti-calcaire'));
+    assert.deepEqual([nd.unit, nd.cost, !!nd.productId], ['Bidon 2 L', 9, true]);
+    assert.deepEqual(await app.T(T => T.S.products[Object.values(T.S.needs).find(n => n.name === 'Anti-calcaire').productId].variants.map(v => [v.name, v.cost])), [['Divers', 9]]);
     const ls = await app.T(T => Object.values(T.S.lines).filter(l => l.poolId === 'pa' && l.kind === 'produit').map(l => [l.label, l.unitPrice, l.unitCost]).sort());
     assert.deepEqual(ls, [['Clarifiant', 18, 12.5], ['Joint de pompe', 15, 6]]);
     await app.page.waitForFunction(() => window.__T.S.products.clar.variants[0].cost === 12.5);

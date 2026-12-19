@@ -1184,7 +1184,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.23.0';
+const APP_VERSION = '1.23.1';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -2566,8 +2566,17 @@ function rowsHtml(list, kind) {
       ${p ? costField('data-f="cost"', r.cost ?? costStr(pv), packName(p)) : ''}
       <button type="button" class="icon-btn" data-v="row-del" aria-label="Retirer">${ICON.x}</button>
     </div>`;
+    if (r.productId === '__custom') return `<div class="prow" data-i="${i}" data-kind="need">
+      <select data-f="productId" aria-label="Produit">${prodOptions(r.productId, true)}</select>
+      <label class="f"><span>Produit</span><input data-f="cname" value="${esc(r.cname || '')}" placeholder="Ex. : clarifiant, joint de pompe" autocomplete="off"></label>
+      <div class="rowbill">${stepper({ attr: 'data-f="packs"', value: r.packs || 1, min: 1, max: 20, label: 'Quantité à acheter' })}<label class="f"><span>Conditionnement <small>facultatif</small></span><input data-f="cpack" value="${esc(r.cpack || '')}" placeholder="Ex. : bidon 1 L"></label></div>
+      <div class="rowbill"><label class="f"><span>Magasin ou marque <small>facultatif</small></span><input data-f="cstore" value="${esc(r.cstore || '')}"></label><label class="f cprice"><span>Prix de vente (€) <small>facultatif</small></span><input data-f="cprice" inputmode="decimal" value="${esc(String(r.cprice ?? '').replace('.', ','))}"></label>${costField('data-f="ccost"', r.ccost)}</div>
+      <label class="check" style="flex:1 1 100%"><input type="checkbox" data-f="ccreate" ${r.ccreate ? 'checked' : ''}> Créer ce produit dans le catalogue (Réglages)</label>
+      <input data-f="note" value="${esc(r.note || '')}" placeholder="Note (facultatif)" aria-label="Note">
+      <button type="button" class="icon-btn" data-v="row-del" aria-label="Retirer">${ICON.x}</button>
+    </div>`;
     return `<div class="prow" data-i="${i}" data-kind="need">
-      <select data-f="productId" aria-label="Produit">${prodOptions(r.productId)}</select>
+      <select data-f="productId" aria-label="Produit">${prodOptions(r.productId, true)}</select>
       <div class="rowbill">${stepper({ attr: 'data-f="packs"', value: r.packs || 1, min: 1, max: 20, label: 'Conditionnements à acheter' })}<span>${esc(p ? packName(p) : 'conditionnement')}</span></div>
       <input data-f="note" value="${esc(r.note || '')}" placeholder="Note (facultatif)" aria-label="Note">
       <button type="button" class="icon-btn" data-v="row-del" aria-label="Retirer">${ICON.x}</button>
@@ -2940,6 +2949,10 @@ function openValidation(stopId) {
       if (r.cost != null && String(r.cost).trim() && !(L.num(r.cost) >= 0)) errs.push(`prix d’achat de ${S.products[r.productId].name}`);
       const pr = S.products[r.productId], pv = prodVariant(pr, r.variant); if (+r.packs > 0 && !pv && (pr.price == null || pr.price === '')) errs.push(`marque et prix de ${pr.name} (à ajouter dans Réglages)`);
     });
+    state.needs.filter(r => r.productId === '__custom').forEach(r => {
+      if (!(r.cname || '').trim()) errs.push('nom du besoin « autre produit »');
+      [['cprice', 'prix de vente'], ['ccost', 'prix d’achat']].forEach(([k, t]) => { if (String(r[k] ?? '').trim() && !(L.num(r[k]) >= 0)) errs.push(`${t} de ${(r.cname || '').trim() || 'l’autre produit'}`); });
+    });
     state.sugg.forEach(sg => { const sa = state.sadd[sg.kind]; if (sa && sa.added != null && String(sa.added).trim() !== '' && L.num(sa.added) == null) errs.push(`quantité mise de ${sg.prod.name}`); });
     const box = $('#verr', el);
     if (errs.length) { box.hidden = false; box.textContent = 'À compléter : ' + errs.join(', ') + '.'; box.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
@@ -2994,7 +3007,8 @@ function openValidation(stopId) {
     line({ kind: ent ? 'passage' : 'ponctuel', label, qty: 1, unit: '', unitPrice: price }, li++);
     products.filter(x => x.packs > 0).forEach(x => line({ kind: 'produit', label: x.name, qty: x.packs, unit: x.pack, unitPrice: x.price, ...(x.variant ? { variant: x.variant } : {}), ...(x.unitCost != null ? { unitCost: x.unitCost } : {}) }, li++));
     doseLines.forEach(o => line(o, li++)); // doses facturées avec le bouton « Facturer »
-    state.needs.filter(r => r.productId).forEach(r => { const pr = S.products[r.productId]; ops.push(put('needs', uid(), { poolId: p.id, productId: r.productId, name: pr.name, qty: Math.max(1, Math.round(+r.packs || 1)), unit: packName(pr), note: (r.note || '').trim(), status: 'open', createdAt: Date.now() })); });
+    state.needs.filter(r => r.productId === '__custom').forEach(r => ops.push(...customNeedOps(p.id, r)));
+    state.needs.filter(r => r.productId && r.productId !== '__custom').forEach(r => { const pr = S.products[r.productId]; ops.push(put('needs', uid(), { poolId: p.id, productId: r.productId, name: pr.name, qty: Math.max(1, Math.round(+r.packs || 1)), unit: packName(pr), note: (r.note || '').trim(), status: 'open', createdAt: Date.now() })); });
     autoNeeds.forEach(n => ops.push(put('needs', uid(), n)));
     ops.push(...costCatalogOps(costEdits)); // prix d’achat saisi ici → reporté dans Réglages
     $$('input[data-bring]', f).forEach(i => { if (i.checked) ops.push(upd('needs', i.dataset.bring, { deliveredAt: date, deliveredVisit: vid })); });
@@ -3560,6 +3574,19 @@ function viewNeeds() {
   }
   return h;
 }
+/** Besoin « autre produit » à remplir ; avec ccreate, le produit est aussi créé au catalogue */
+function customNeedOps(poolId, r) {
+  const name = String(r.cname || '').trim(), pack = String(r.cpack || '').trim(), store = String(r.cstore || '').trim();
+  const price = String(r.cprice ?? '').trim() ? L.num(r.cprice) : null, cost = String(r.ccost ?? '').trim() ? L.num(r.ccost) : null;
+  const ops = []; let productId = null;
+  if (r.ccreate) {
+    productId = uid();
+    const variants = store || price != null || cost != null ? [{ id: uid(), name: store || 'Divers', price, ...(cost != null ? { cost } : {}) }] : [];
+    ops.push(put('products', productId, { name, kind: 'autre', calc: 'none', dose: null, doseUnit: 'g', step: null, pack, packSize: null, packUnit: '', price: null, variants }));
+  }
+  ops.push(put('needs', uid(), { poolId, productId, name, qty: Math.max(1, Math.round(+r.packs || 1)), unit: pack || 'conditionnement', note: String(r.note || '').trim(), status: 'open', createdAt: Date.now(), ...(price != null ? { price } : {}), ...(cost != null ? { cost } : {}), ...(store ? { store } : {}) }));
+  return ops;
+}
 function openAddNeed() {
   const pl = pools(), pr = products();
   if (!pl.length) { toast('Crée d’abord une fiche piscine.', true); return; }
@@ -3597,17 +3624,9 @@ function openAddNeed() {
     if (tp && !(price >= 0)) { f.querySelector('[data-req="cprice"]').classList.add('missing'); bad = true; }
     if (tc && !(cost >= 0)) { f.elements.ccost.closest('.f').classList.add('missing'); bad = true; }
     if (bad) return;
-    const ops = [], nid = uid();
-    let productId = null;
-    if (f.elements.ccreate.checked) {
-      productId = uid();
-      // Une marque/magasin porte le prix et le prix d’achat (même structure que Réglages › Catalogue produits)
-      const variants = store || price != null || cost != null ? [{ id: uid(), name: store || 'Divers', price, ...(cost != null ? { cost } : {}) }] : [];
-      ops.push(put('products', productId, { name, kind: 'autre', calc: 'none', dose: null, doseUnit: 'g', step: null, pack, packSize: null, packUnit: '', price: null, variants }));
-    }
-    ops.push(put('needs', nid, { ...base, productId, name, unit: pack || 'conditionnement', ...(price != null ? { price } : {}), ...(cost != null ? { cost } : {}), ...(store ? { store } : {}) }));
+    const ops = customNeedOps(base.poolId, { cname: name, cpack: pack, cstore: store, cprice: tp, ccost: tc, ccreate: f.elements.ccreate.checked, packs: qty, note: base.note });
     closeSheet();
-    await run(ops, productId ? 'Produit créé et besoin ajouté' : 'Besoin ajouté');
+    await run(ops, ops.length > 1 ? 'Produit créé et besoin ajouté' : 'Besoin ajouté');
   });
 }
 function openBuy(needId) {
