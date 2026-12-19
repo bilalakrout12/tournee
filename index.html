@@ -1184,7 +1184,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.22.1';
+const APP_VERSION = '1.23.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -2512,6 +2512,18 @@ function prodOptions(sel, custom) {
 }
 /** Prix d'achat pro d'une marque/magasin, à garder sur la ligne (pour la marge ; jamais montré au client) */
 const costOf = v => (v && v.cost != null && v.cost !== '' && isFinite(+v.cost) ? { unitCost: +v.cost } : {});
+const costStr = v => (v && v.cost != null && v.cost !== '' && isFinite(+v.cost) ? String(v.cost).replace('.', ',') : '');
+/** Prix d'achat saisi ailleurs que dans Réglages : reporté sur la marque/magasin du catalogue s'il a changé (ops Firestore) */
+function costCatalogOps(items) {
+  const by = {};
+  items.forEach(({ productId, vid, cost }) => {
+    const pr = S.products[productId], v = pr && (pr.variants || []).find(x => x.id === vid);
+    if (!v || cost == null || !(cost >= 0) || (v.cost != null && v.cost !== '' && +v.cost === cost)) return;
+    (by[productId] = by[productId] || {})[vid] = cost;
+  });
+  return Object.entries(by).map(([pid, m]) => upd('products', pid, { variants: S.products[pid].variants.map(v => (m[v.id] != null ? { ...v, cost: m[v.id] } : v)) }));
+}
+const costField = (attr, val, pk) => `<label class="f cprice"><span>Prix d’achat pro${pk ? ` par ${esc(pk)}` : ''} (€) <small>facultatif</small></span><input ${attr} inputmode="decimal" value="${esc(String(val ?? '').replace('.', ','))}" placeholder="pour ta marge"></label>`;
 /** Coût unitaire d'une ligne produit : celui enregistré, sinon celui de la marque actuelle (lignes plus anciennes) */
 function lineCost(l) {
   if (l.unitCost != null && isFinite(+l.unitCost)) return +l.unitCost;
@@ -2540,8 +2552,8 @@ function rowsHtml(list, kind) {
     if (kind === 'prod' && r.productId === '__custom') return `<div class="prow" data-i="${i}" data-kind="prod">
       <select data-f="productId" aria-label="Produit">${prodOptions(r.productId, true)}</select>
       <label class="f"><span>Produit</span><input data-f="cname" value="${esc(r.cname || '')}" placeholder="Ex. : joint de pompe" autocomplete="off"></label>
-      <div class="rowbill"><span>Quantité</span>${stepper({ attr: 'data-f="packs"', value: r.packs || 1, min: 1, max: 20, label: 'Quantité facturée' })}<label class="f cprice"><span>Prix unitaire (€)</span><input data-f="cprice" inputmode="decimal" value="${esc(String(r.cprice ?? '').replace('.', ','))}"></label></div>
-      <p class="hint" style="flex:1 1 100%">Facturé au client, sans être ajouté au catalogue.</p>
+      <div class="rowbill"><span>Quantité</span>${stepper({ attr: 'data-f="packs"', value: r.packs || 1, min: 1, max: 20, label: 'Quantité facturée' })}<label class="f cprice"><span>Prix de vente unitaire (€)</span><input data-f="cprice" inputmode="decimal" value="${esc(String(r.cprice ?? '').replace('.', ','))}"></label>${costField('data-f="ccost"', r.ccost)}</div>
+      <p class="hint" style="flex:1 1 100%">Facturé au client, sans être ajouté au catalogue. Le prix d’achat reste pour toi (marge).</p>
       <button type="button" class="icon-btn" data-v="row-del" aria-label="Retirer">${ICON.x}</button>
     </div>`;
     const p = S.products[r.productId], pv = prodVariant(p, r.variant), pp = pv ? pv.price : p && p.price;
@@ -2551,6 +2563,7 @@ function rowsHtml(list, kind) {
       <select data-f="productId" aria-label="Produit">${prodOptions(r.productId, true)}</select>
       <label class="f"><span>Quantité utilisée${p && p.packUnit ? ` (${esc(p.packUnit)})` : ''} <small>facultatif</small></span><input data-f="used" inputmode="decimal" value="${esc(String(r.used ?? '').replace('.', ','))}"></label>
       ${varSel}<div class="rowbill"><span>Facturer</span>${stepper({ attr: 'data-f="packs"', value: r.packs || 0, min: 0, max: 20, label: 'Conditionnements facturés' })}<span>${esc(p ? packName(p) : 'conditionnement')} ${priceTxt}</span></div>
+      ${p ? costField('data-f="cost"', r.cost ?? costStr(pv), packName(p)) : ''}
       <button type="button" class="icon-btn" data-v="row-del" aria-label="Retirer">${ICON.x}</button>
     </div>`;
     return `<div class="prow" data-i="${i}" data-kind="need">
@@ -2739,6 +2752,7 @@ function openValidation(stopId) {
       <small class="hint">${nf(added, 2)} ${esc(sg.unit)} mis, arrondi au ${pk} entier.</small>
       <div class="picklist" role="radiogroup" aria-label="Magasin ou marque">${vs.map(v => `<label><input type="radio" name="bv-${sg.kind}" data-sbf="var" value="${esc(v.id)}" ${b.vid === v.id ? 'checked' : ''}><span class="pl-check"></span><span class="pl-name">${esc(v.name)}</span><span class="pl-price">${v.price != null && v.price !== '' ? eur(+v.price) : ''}</span></label>`).join('')}<label><input type="radio" name="bv-${sg.kind}" data-sbf="var" value="" ${!b.vid ? 'checked' : ''}><span class="pl-check"></span><span class="pl-name">Autre prix</span><span class="pl-price"></span></label></div>
       <label class="f"><span>Prix de vente par ${pk} (€)</span><input data-sbf="price" inputmode="decimal" value="${esc(b.priceTxt || '')}"></label>
+      ${costField('data-sbf="cost"', b.costTxt || '', packName(sg.prod))}
       <div class="result"><span>À facturer à ${esc(p.name)}</span><b>${tot != null ? eur(tot) : '–'}</b></div>
       <div class="row-actions"><button type="button" class="btn ghost" data-sb="cancel">Annuler</button><button type="button" class="btn primary" data-sb="ok" style="flex:1">Ajouter à la facture</button></div>
     </div>`;
@@ -2809,14 +2823,16 @@ function openValidation(stopId) {
     const k = sugg.dataset.sk, sa = state.sadd[k] = state.sadd[k] || {}, sg = state.sugg.find(x => x.kind === k); if (!sg) return;
     const added = L.num(sa.added), act = btn.dataset.sb;
     if (act === 'open') {
-      if (!sa.bill) { const v = vlist(sg.prod)[0] || null; sa.bill = { on: false, qty: billPacks(sg, added), vid: v ? v.id : '', priceTxt: v && v.price != null ? String(v.price).replace('.', ',') : (sg.prod.price != null ? String(sg.prod.price).replace('.', ',') : '') }; }
+      if (!sa.bill) { const v = vlist(sg.prod)[0] || null; sa.bill = { on: false, qty: billPacks(sg, added), vid: v ? v.id : '', costTxt: costStr(v), priceTxt: v && v.price != null ? String(v.price).replace('.', ',') : (sg.prod.price != null ? String(sg.prod.price).replace('.', ',') : '') }; }
       sa.bill.open = true;
     } else if (act === 'cancel') { if (sa.bill) { sa.bill.open = false; if (!sa.bill.on) sa.bill = null; } }
     else if (act === 'off') sa.bill = null;
     else if (act === 'ok') {
       const b = sa.bill, price = L.num(b.priceTxt);
       if (price == null || price < 0) { const pi = sugg.querySelector('[data-sbf="price"]'); pi.closest('.f').classList.add('missing'); pi.focus(); return; }
-      b.price = price; b.on = true; b.open = false;
+      const cost = String(b.costTxt || '').trim() ? L.num(b.costTxt) : null;
+      if (String(b.costTxt || '').trim() && !(cost >= 0)) { const ci = sugg.querySelector('[data-sbf="cost"]'); ci.closest('.f').classList.add('missing'); ci.focus(); return; }
+      b.price = price; b.cost = cost; b.on = true; b.open = false;
     }
     paintBill(k);
   });
@@ -2854,7 +2870,8 @@ function openValidation(stopId) {
       const k = bsugg.dataset.sk, b = (state.sadd[k] || {}).bill, sg = state.sugg.find(x => x.kind === k); if (!b || !sg) return;
       if (sbf === 'qty') { const q = Math.round(L.num(t.value)); if (q >= 1) { b.qty = Math.min(20, q); b.qtyTouched = true; } }
       if (sbf === 'price') { b.priceTxt = t.value; const v = vlist(sg.prod).find(x => x.id === b.vid); if (v && L.num(t.value) !== +v.price) { b.vid = ''; const m = bsugg.querySelector('[data-sbf="var"][value=""]'); if (m) m.checked = true; } }
-      if (sbf === 'var') { b.vid = t.value; const v = vlist(sg.prod).find(x => x.id === t.value); b.priceTxt = v && v.price != null ? String(v.price).replace('.', ',') : ''; const pi = bsugg.querySelector('[data-sbf="price"]'); pi.value = b.priceTxt; if (!v) pi.focus(); }
+      if (sbf === 'cost') { b.costTxt = t.value; return; }
+      if (sbf === 'var') { b.vid = t.value; const v = vlist(sg.prod).find(x => x.id === t.value); b.priceTxt = v && v.price != null ? String(v.price).replace('.', ',') : ''; b.costTxt = costStr(v); const pi = bsugg.querySelector('[data-sbf="price"]'); pi.value = b.priceTxt; const ci = bsugg.querySelector('[data-sbf="cost"]'); if (ci) ci.value = b.costTxt; if (!v) pi.focus(); }
       const tot = L.num(b.priceTxt); bsugg.querySelector('.bpanel .result b').textContent = tot != null ? eur(b.qty * tot) : '–';
       return;
     }
@@ -2863,8 +2880,8 @@ function openValidation(stopId) {
       const list = row.dataset.kind === 'prod' ? state.products : state.needs, r = list[+row.dataset.i], k = t.dataset.f;
       if (!k) return;
       r[k] = t.type === 'checkbox' ? t.checked : t.value;
-      if (k === 'productId') { r.variant = ''; if (r.productId === '__custom' && !(+r.packs)) r.packs = 1; renderRows(); }
-      if (k === 'variant') renderRows();
+      if (k === 'productId') { r.variant = ''; delete r.cost; if (r.productId === '__custom' && !(+r.packs)) r.packs = 1; renderRows(); }
+      if (k === 'variant') { delete r.cost; renderRows(); }
       return;
     }
     if (t.name === 'type') { setType(t.value); return; }
@@ -2917,8 +2934,10 @@ function openValidation(stopId) {
       if (r.productId === '__custom') {
         if (!(r.cname || '').trim()) errs.push('nom du produit hors liste');
         if (L.num(r.cprice) == null) errs.push(`prix de ${(r.cname || '').trim() || 'produit hors liste'}`);
+        if (String(r.ccost ?? '').trim() && !(L.num(r.ccost) >= 0)) errs.push(`prix d’achat de ${(r.cname || '').trim() || 'produit hors liste'}`);
         return;
       }
+      if (r.cost != null && String(r.cost).trim() && !(L.num(r.cost) >= 0)) errs.push(`prix d’achat de ${S.products[r.productId].name}`);
       const pr = S.products[r.productId], pv = prodVariant(pr, r.variant); if (+r.packs > 0 && !pv && (pr.price == null || pr.price === '')) errs.push(`marque et prix de ${pr.name} (à ajouter dans Réglages)`);
     });
     state.sugg.forEach(sg => { const sa = state.sadd[sg.kind]; if (sa && sa.added != null && String(sa.added).trim() !== '' && L.num(sa.added) == null) errs.push(`quantité mise de ${sg.prod.name}`); });
@@ -2928,11 +2947,13 @@ function openValidation(stopId) {
     const date = f.elements.date.value || vDate, month = L.ym(date), vid = uid(), now = new Date();
     const at = `${date}T${L.pad(now.getHours())}:${L.pad(now.getMinutes())}:00`;
     const label = ent ? 'Entretien' : (f.elements.label.value + (f.elements.labelMore.value.trim() ? ' – ' + f.elements.labelMore.value.trim() : ''));
+    const costEdits = [];
     const products = rows.map(r => {
-      if (r.productId === '__custom') return { custom: true, productId: null, name: r.cname.trim(), used: null, usedUnit: '', packs: Math.max(1, Math.round(+r.packs || 1)), pack: '', price: L.num(r.cprice) };
+      if (r.productId === '__custom') { const cc = L.num(r.ccost); return { custom: true, productId: null, name: r.cname.trim(), used: null, usedUnit: '', packs: Math.max(1, Math.round(+r.packs || 1)), pack: '', price: L.num(r.cprice), ...(cc != null && cc >= 0 ? { unitCost: cc } : {}) }; }
       const pr = S.products[r.productId];
-      const pv = prodVariant(pr, r.variant);
-      return { ...costOf(pv), productId: r.productId, name: pr.name, used: L.num(r.used), usedUnit: pr.packUnit || '', packs: Math.round(+r.packs || 0), pack: packName(pr), price: pv ? +pv.price || 0 : +pr.price || 0, ...(pv ? { variant: pv.name } : {}) };
+      const pv = prodVariant(pr, r.variant), typed = r.cost != null ? L.num(r.cost) : null;
+      if (pv && typed != null) costEdits.push({ productId: r.productId, vid: pv.id, cost: typed });
+      return { ...(r.cost != null ? (typed != null && typed >= 0 ? { unitCost: typed } : {}) : costOf(pv)), productId: r.productId, name: pr.name, used: L.num(r.used), usedUnit: pr.packUnit || '', packs: Math.round(+r.packs || 0), pack: packName(pr), price: pv ? +pv.price || 0 : +pr.price || 0, ...(pv ? { variant: pv.name } : {}) };
     });
     const doses = [], autoNeeds = [], doseLines = [];
     state.sugg.filter(sg => sg.prod && sg.need != null).forEach(sg => {
@@ -2940,7 +2961,11 @@ function openValidation(stopId) {
       if (!(r.added > 0) && !sa.plan) return;
       const bill = sa.bill && sa.bill.on && r.added > 0 ? sa.bill : null;
       doses.push({ productId: sg.prod.id, name: sg.prod.name, needed: sg.need, added: r.added || 0, rest: r.rest, unit: sg.unit, ...(bill ? { billed: { qty: bill.qty, unit: packName(sg.prod), price: bill.price } } : {}) });
-      if (bill) { const v = vlist(sg.prod).find(x => x.id === bill.vid); doseLines.push({ kind: 'produit', label: sg.prod.name, qty: bill.qty, unit: packName(sg.prod), unitPrice: bill.price, ...(v ? { variant: v.name } : {}), ...costOf(v) }); }
+      if (bill) {
+        const v = vlist(sg.prod).find(x => x.id === bill.vid);
+        doseLines.push({ kind: 'produit', label: sg.prod.name, qty: bill.qty, unit: packName(sg.prod), unitPrice: bill.price, ...(v ? { variant: v.name } : {}), ...(bill.cost != null ? { unitCost: bill.cost } : {}) });
+        if (v && bill.cost != null) costEdits.push({ productId: sg.prod.id, vid: v.id, cost: bill.cost });
+      }
       if (r.added > 0) {
         const ex = products.find(x => !x.custom && x.productId === sg.prod.id);
         if (ex && ex.used == null) { ex.used = r.added; ex.usedUnit = sg.unit; }
@@ -2971,6 +2996,7 @@ function openValidation(stopId) {
     doseLines.forEach(o => line(o, li++)); // doses facturées avec le bouton « Facturer »
     state.needs.filter(r => r.productId).forEach(r => { const pr = S.products[r.productId]; ops.push(put('needs', uid(), { poolId: p.id, productId: r.productId, name: pr.name, qty: Math.max(1, Math.round(+r.packs || 1)), unit: packName(pr), note: (r.note || '').trim(), status: 'open', createdAt: Date.now() })); });
     autoNeeds.forEach(n => ops.push(put('needs', uid(), n)));
+    ops.push(...costCatalogOps(costEdits)); // prix d’achat saisi ici → reporté dans Réglages
     $$('input[data-bring]', f).forEach(i => { if (i.checked) ops.push(upd('needs', i.dataset.bring, { deliveredAt: date, deliveredVisit: vid })); });
     ops.push(upd('stops', s.id, { status: 'fait', visitId: vid, date, type: state.type, label: ent ? null : label, ...(g2 ? { guest: g2 } : {}) }));
     const poolPatch = {};
@@ -3536,26 +3562,52 @@ function viewNeeds() {
 }
 function openAddNeed() {
   const pl = pools(), pr = products();
-  if (!pl.length || !pr.length) { toast(!pl.length ? 'Crée d’abord une fiche piscine.' : 'Ajoute d’abord un produit dans Réglages.', true); return; }
+  if (!pl.length) { toast('Crée d’abord une fiche piscine.', true); return; }
   const el = openSheet({
     title: 'Ajouter un besoin',
     html: `<form class="form" id="nform" novalidate>
       <label class="f"><span>Client</span><select name="poolId">${pl.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
-      <label class="f"><span>Produit</span><select name="productId">${pr.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+      <label class="f"><span>Produit</span><select name="productId">${pr.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}<option value="__custom" ${pr.length ? '' : 'selected'}>Autre produit (à remplir)…</option></select></label>
+      <fieldset id="n-custom" hidden><legend>Autre produit</legend>
+        <label class="f" data-req="cname"><span>Nom du produit</span><input name="cname" placeholder="Ex. : clarifiant, joint de pompe" autocomplete="off"></label>
+        <div class="grid2"><label class="f"><span>Conditionnement <small>(facultatif)</small></span><input name="cpack" placeholder="Ex. : bidon 1 L"></label><label class="f"><span>Magasin ou marque <small>(facultatif)</small></span><input name="cstore" placeholder="Ex. : DARIC"></label></div>
+        <div class="grid2"><label class="f" data-req="cprice"><span>Prix de vente (€) <small>(facultatif)</small></span><input name="cprice" inputmode="decimal"></label>${costField('name="ccost"', '')}</div>
+        <label class="check"><input type="checkbox" name="ccreate"> Créer ce produit dans le catalogue (Réglages)</label>
+      </fieldset>
       <div class="f"><span>Quantité à acheter <small>(<span id="n-unit">conditionnement</span>)</small></span>${stepper({ attr: 'name="qty"', value: 1, min: 1, max: 20, slider: true, label: 'Nombre de conditionnements' })}</div>
       <label class="f"><span>Note <small>(facultatif)</small></span><input name="note"></label>
     </form>`,
     foot: `<button class="btn primary" data-v="save">Ajouter</button>`
   });
-  const f = $('#nform', el);
-  const u = () => { const p = S.products[f.elements.productId.value]; $('#n-unit', el).textContent = packName(p); };
-  u(); f.addEventListener('input', u);
+  const f = $('#nform', el), custom = () => f.elements.productId.value === '__custom';
+  const u = () => { $('#n-custom', el).hidden = !custom(); $('#n-unit', el).textContent = custom() ? (f.elements.cpack.value.trim() || 'conditionnement') : packName(S.products[f.elements.productId.value]); };
+  u(); f.addEventListener('input', e => { u(); const r = e.target.closest('.f'); if (r) r.classList.remove('missing'); });
   el.addEventListener('click', async e => {
     if (!e.target.closest('[data-v="save"]')) return;
-    const qty = Math.max(1, Math.round(+f.elements.qty.value || 1));
-    const p = S.products[f.elements.productId.value];
+    const qty = Math.max(1, Math.round(+f.elements.qty.value || 1)), base = { poolId: f.elements.poolId.value, qty, note: f.elements.note.value.trim(), status: 'open', createdAt: Date.now() };
+    if (!custom()) {
+      const p = S.products[f.elements.productId.value];
+      closeSheet();
+      await run(put('needs', uid(), { ...base, productId: p.id, name: p.name, unit: packName(p) }), 'Besoin ajouté'); return;
+    }
+    const name = f.elements.cname.value.trim(), pack = f.elements.cpack.value.trim(), store = f.elements.cstore.value.trim();
+    const tp = f.elements.cprice.value.trim(), tc = f.elements.ccost.value.trim(), price = tp ? L.num(tp) : null, cost = tc ? L.num(tc) : null;
+    let bad = false;
+    if (!name) { f.querySelector('[data-req="cname"]').classList.add('missing'); bad = true; }
+    if (tp && !(price >= 0)) { f.querySelector('[data-req="cprice"]').classList.add('missing'); bad = true; }
+    if (tc && !(cost >= 0)) { f.elements.ccost.closest('.f').classList.add('missing'); bad = true; }
+    if (bad) return;
+    const ops = [], nid = uid();
+    let productId = null;
+    if (f.elements.ccreate.checked) {
+      productId = uid();
+      // Une marque/magasin porte le prix et le prix d’achat (même structure que Réglages › Catalogue produits)
+      const variants = store || price != null || cost != null ? [{ id: uid(), name: store || 'Divers', price, ...(cost != null ? { cost } : {}) }] : [];
+      ops.push(put('products', productId, { name, kind: 'autre', calc: 'none', dose: null, doseUnit: 'g', step: null, pack, packSize: null, packUnit: '', price: null, variants }));
+    }
+    ops.push(put('needs', nid, { ...base, productId, name, unit: pack || 'conditionnement', ...(price != null ? { price } : {}), ...(cost != null ? { cost } : {}), ...(store ? { store } : {}) }));
     closeSheet();
-    await run(put('needs', uid(), { poolId: f.elements.poolId.value, productId: p.id, name: p.name, qty, unit: packName(p), note: f.elements.note.value.trim(), status: 'open', createdAt: Date.now() }), 'Besoin ajouté');
+    await run(ops, productId ? 'Produit créé et besoin ajouté' : 'Besoin ajouté');
   });
 }
 function openBuy(needId) {
@@ -3580,7 +3632,8 @@ function openBuy(needId) {
       <div class="f"><span id="b-qlab"></span>${stepper({ attr: 'name="qty"', value: Math.max(1, Math.round(+n.qty || 1)), min: 1, max: 20, slider: true, label: 'Nombre de conditionnements achetés' })}</div>
       <div class="f"><span>Magasin ou marque</span><div id="b-vars"></div></div>
       <div class="grid2"><label class="f" data-req="price"><span id="b-plab"></span><input name="price" inputmode="decimal"></label>
-      <label class="f"><span>Date d’achat</span><input type="date" name="date" value="${today()}"></label></div>
+      ${costField('name="cost"', '')}</div>
+      <label class="f"><span>Date d’achat</span><input type="date" name="date" value="${today()}"></label>
       <div class="result" id="b-total"></div>
       <p class="hint">La ligne est ajoutée à la facturation de ${esc(p ? p.name : 'ce client')} pour le mois de l’achat.</p>
     </form>`,
@@ -3598,7 +3651,8 @@ function openBuy(needId) {
     $('#b-qlab', el).innerHTML = `Quantité achetée <small>(${esc(pack())})</small>`;
     $('#b-plab', el).textContent = `Prix de vente par ${pack()} (€)`;
     $('#b-vars', el).innerHTML = `<div class="picklist" role="radiogroup" aria-label="Magasin ou marque">${vs.map((v, i) => `<label><input type="radio" name="variant" value="${esc(v.id)}" ${i === 0 ? 'checked' : ''}><span class="pl-check"></span><span class="pl-name">${esc(v.name)}</span><span class="pl-price">${v.price != null && v.price !== '' ? eur(v.price) : '–'}</span></label>`).join('')}<label><input type="radio" name="variant" value="" ${vs.length ? '' : 'checked'}><span class="pl-check"></span><span class="pl-name">Autre prix</span><span class="pl-price">saisie manuelle</span></label></div>${vs.length ? '<small>Le magasin n’apparaît pas sur la facture.</small>' : `<small>${x ? 'Aucune marque pour ce produit : ajoute-les dans Réglages › Catalogue produits (ou sur le Mac, page Produits).' : 'Choisis le produit pour voir ses marques.'}</small>`}`;
-    f.elements.price.value = priceStr(vs.length ? vs[0].price : x && x.price);
+    f.elements.price.value = priceStr(vs.length ? vs[0].price : x ? x.price : n.price);
+    f.elements.cost.value = vs.length ? costStr(vs[0]) : (!x && n.cost != null ? priceStr(n.cost) : '');
     tot();
   };
   paint();
@@ -3606,6 +3660,7 @@ function openBuy(needId) {
     if (e.target.name === 'prod') { paint(); return; }
     if (e.target.name !== 'variant') return;
     const v = chosen();
+    f.elements.cost.value = costStr(v);
     if (v) f.elements.price.value = priceStr(v.price);
     else { f.elements.price.value = ''; f.elements.price.focus(); }
     tot();
@@ -3618,10 +3673,13 @@ function openBuy(needId) {
     if (!e.target.closest('[data-v="save"]')) return;
     const qty = Math.max(1, Math.round(+f.elements.qty.value || 1)), price = L.num(f.elements.price.value), date = f.elements.date.value || today();
     if (price == null) { f.querySelector('[data-req="price"]').classList.add('missing'); return; }
+    const tc = f.elements.cost.value.trim(), cost = tc ? L.num(tc) : null;
+    if (tc && !(cost >= 0)) { f.elements.cost.closest('.f').classList.add('missing'); return; }
     const x = prod(), v = chosen(), lid = uid();
     closeSheet();
     const ops = [
-      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: x ? x.name : n.name, qty, unit: pack(), unitPrice: price, ...(v ? { variant: v.name } : {}), ...costOf(v) }),
+      put('lines', lid, { poolId: n.poolId, month: L.ym(date), date, kind: 'produit', source: 'achat', refId: needId, label: x ? x.name : n.name, qty, unit: pack(), unitPrice: price, ...(v ? { variant: v.name } : !x && n.store ? { variant: n.store } : {}), ...(cost != null ? { unitCost: cost } : {}) }),
+      ...(x && v ? costCatalogOps([{ productId: x.id, vid: v.id, cost }]) : []),
       upd('needs', needId, { status: 'bought', boughtAt: date, lineId: lid, qty, ...(x && x.id !== n.productId ? { productId: x.id, name: x.name } : {}) })
     ];
     await run(ops, 'Achat facturé · à apporter au prochain passage');

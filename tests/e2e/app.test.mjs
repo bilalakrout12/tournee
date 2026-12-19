@@ -297,6 +297,75 @@ describe('facturer une dose', () => {
   });
 });
 
+describe('prix d’achat saisi hors Réglages', () => {
+  test('validation : prix d’achat prérempli, modifiable (reporté au catalogue), aussi pour un produit hors liste', async () => {
+    const app = await openApp();
+    await app.remote('products/clar', { name: 'Clarifiant', kind: 'autre', calc: 'none', pack: 'Bidon 1 L', price: null, variants: [{ id: 'd1', name: 'DARIC', price: 18, cost: 11 }] });
+    await app.remote('pools/pa', { active: true, name: 'M. ACHAT Paul', address: 'Gassin', volume: 50, filtration: 'sable', treatment: 'chlore', freqByMonth: Array(12).fill(1), price: 70, duration: 40, createdAt: 1 });
+    await app.page.waitForFunction(() => window.__T.S.pools.pa && window.__T.S.products.clar);
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.click('text=M. ACHAT Paul');
+    await app.page.click('[data-action=pool-visit]');
+    await app.page.fill('.sheet [name=ph]', '7,2');
+    await app.page.click('.sheet [data-v=add-prod]');
+    await app.page.selectOption('.prow[data-i="0"] select[data-f=productId]', 'clar');
+    assert.equal(await app.page.inputValue('.prow[data-i="0"] [data-f=cost]'), '11', 'prérempli depuis Réglages');
+    await app.page.fill('.prow[data-i="0"] [data-f=cost]', '12,5');
+    await app.T(T => { const i = document.querySelector('.prow[data-i="0"] input[data-f=packs]'); i.value = '1'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+    await app.page.click('.sheet [data-v=add-prod]');
+    await app.page.selectOption('.prow[data-i="1"] select[data-f=productId]', '__custom');
+    await app.page.fill('.prow[data-i="1"] [data-f=cname]', 'Joint de pompe');
+    await app.page.fill('.prow[data-i="1"] [data-f=cprice]', '15');
+    await app.page.fill('.prow[data-i="1"] [data-f=ccost]', '6');
+    await fillVisit(app.page);
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.lines).filter(l => l.poolId === 'pa' && l.kind === 'produit').length === 2);
+    const ls = await app.T(T => Object.values(T.S.lines).filter(l => l.poolId === 'pa' && l.kind === 'produit').map(l => [l.label, l.unitPrice, l.unitCost]).sort());
+    assert.deepEqual(ls, [['Clarifiant', 18, 12.5], ['Joint de pompe', 15, 6]]);
+    await app.page.waitForFunction(() => window.__T.S.products.clar.variants[0].cost === 12.5);
+    noErrors(app);
+    await app.close();
+  });
+
+  test('Besoins : produit « autre » à remplir, créé au catalogue, prix d’achat repris à l’achat', async () => {
+    const app = await openApp();
+    await app.remote('pools/pb', { active: true, name: 'M. BESOIN Luc', address: 'Gassin', volume: 50, filtration: 'sable', treatment: 'chlore', freqByMonth: Array(12).fill(1), price: 70, duration: 40, createdAt: 1 });
+    await app.page.waitForFunction(() => window.__T.S.pools.pb);
+    await app.page.click('.tabs [data-tab=besoins]');
+    await app.page.click('[data-action=add-need]');
+    await app.page.selectOption('.sheet [name=productId]', '__custom');
+    await app.page.fill('.sheet [name=cname]', 'Floculant');
+    await app.page.fill('.sheet [name=cpack]', 'Bidon 5 L');
+    await app.page.fill('.sheet [name=cstore]', 'DARIC');
+    await app.page.fill('.sheet [name=cprice]', '32');
+    await app.page.fill('.sheet [name=ccost]', '20,8');
+    await app.page.check('.sheet [name=ccreate]');
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.needs).some(n => n.name === 'Floculant'));
+    const pr = await app.T(T => Object.values(T.S.products).find(p => p.name === 'Floculant'));
+    assert.equal(pr.pack, 'Bidon 5 L');
+    assert.deepEqual(pr.variants.map(v => [v.name, v.price, v.cost]), [['DARIC', 32, 20.8]]);
+    const nid = await app.T(T => Object.values(T.S.needs).find(n => n.name === 'Floculant').id);
+    await app.page.click(`[data-action=need-buy][data-id="${nid}"]`);
+    assert.equal(await app.page.inputValue('.sheet [name=cost]'), '20,8');
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.lines).some(l => l.label === 'Floculant'));
+    const ln = await app.T(T => Object.values(T.S.lines).find(l => l.label === 'Floculant'));
+    assert.deepEqual([ln.unitPrice, ln.unitCost, ln.variant, ln.unit], [32, 20.8, 'DARIC', 'Bidon 5 L']);
+    // Sans la case : rien dans le catalogue, mais le besoin garde son prix d’achat
+    await app.page.click('[data-action=add-need]');
+    await app.page.selectOption('.sheet [name=productId]', '__custom');
+    await app.page.fill('.sheet [name=cname]', 'Joint torique');
+    await app.page.fill('.sheet [name=ccost]', '3');
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.needs).some(n => n.name === 'Joint torique'));
+    assert.equal(await app.T(T => Object.values(T.S.products).some(p => p.name === 'Joint torique')), false);
+    assert.equal(await app.T(T => Object.values(T.S.needs).find(n => n.name === 'Joint torique').cost), 3);
+    noErrors(app);
+    await app.close();
+  });
+});
+
 describe('modes de facturation', () => {
   test('comptant : cumul tous mois, rappel au passage, Encaissé ; trimestriel groupé ; réglage sur la fiche', async () => {
     const app = await openApp();
