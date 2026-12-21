@@ -29,6 +29,12 @@ export async function startServer() {
   browser = await chromium.launch();
 }
 
+/** Coupe seulement le serveur (le navigateur reste ouvert) : l'appli n'a plus de réseau */
+export async function haltServer() {
+  const s = server; server = undefined;
+  s.closeAllConnections(); await new Promise(r => s.close(r));
+}
+
 export async function stopServer() {
   await browser?.close();
   await new Promise(r => server ? server.close(r) : r());
@@ -39,8 +45,8 @@ export async function stopServer() {
  * Nouvelle page connectée au compte du propriétaire.
  * Renvoie { page, T (évalue une fonction avec les internes de l'appli), errors, remote (écriture « distante ») }.
  */
-export async function openApp({ signIn = true, routes = {} } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+export async function openApp({ signIn = true, routes = {}, serviceWorkers = 'block' } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
   const mock = await readFile(MOCK, 'utf8');
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await ctx.route('https://fonts.gstatic.com/**', r => r.fulfill({ status: 404, body: '' }));

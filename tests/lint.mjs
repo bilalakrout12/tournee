@@ -43,5 +43,9 @@ for (const s of sources) {
     console.log(`${s.name}:${m.line}:${m.column}  ${m.message}  (${m.ruleId || 'syntaxe'})`);
   }
 }
+// Le service worker doit exister pour de bon et porter la même version que l'appli (sinon plus d'appli hors ligne)
+const appV = (readFileSync(new URL('index.html', root), 'utf8').match(/APP_VERSION = '([\d.]+)'/) || [])[1];
+const swV = (sources.find(s => s.name === 'sw.js').code.match(/VERSION = 'tournee-v([\d.]+)'/) || [])[1];
+if (!appV || appV !== swV) { problems++; console.log(`sw.js : version « ${swV || 'absente'} » au lieu de « ${appV} »`); }
 console.log(problems ? `\n${problems} problème(s)` : 'Lint : aucun problème');
 process.exit(problems ? 1 : 0);
