@@ -172,6 +172,7 @@ main > .wrap{display:grid;gap:18px}
 .badges,.chips{display:flex;flex-wrap:wrap;gap:5px}
 .badge,.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:.75rem;font-weight:600;background:var(--fill);color:var(--fg);white-space:nowrap;font-variant-numeric:tabular-nums}
 .badge.ok,.chip.s-ok{background:var(--ok-soft);color:var(--ok)}
+.badge.info{background:var(--fg);color:var(--bg)}
 .badge.warn,.chip.s-warn{background:var(--warn-soft);color:var(--warn)}
 .badge.prio,.badge.bad,.chip.s-bad{background:var(--bad-soft);color:var(--bad)}
 .chip small{font-weight:500;opacity:.8}
@@ -944,7 +945,22 @@ window.L = (() => {
     });
     return { due, pending, cash, quarter: q };
   }
-  return { billable, quarterOf, billing, inForfait, pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
+  // Mois facturé par une facture du Mac : celui de l’import, sinon des passages, sinon cité dans le texte, sinon sa date
+  // (une facture datée du 3 novembre concerne souvent octobre)
+  const FR_MONTHS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+  function invoiceMonth(d) {
+    const k = /^tournee:.*:(\d{4}-\d{2})$/.exec(d.importKey || ''); if (k) return k[1];
+    const dt = new Date(+d.date || 0), own = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`, items = Array.isArray(d.lineItems) ? d.lineItems : [];
+    const days = items.flatMap(l => { try { const v = typeof l.serviceDates === 'string' ? JSON.parse(l.serviceDates) : l.serviceDates; return Array.isArray(v) ? v : []; } catch { return []; } }).filter(x => /^\d{4}-\d{2}-\d{2}/.test(x)).sort();
+    if (days.length) return days[days.length - 1].slice(0, 7);
+    const words = [d.subject, ...items.map(l => l.description)].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/);
+    // Dernier mois cité qui ne dépasse pas la date de la facture, en remontant d’un an au plus
+    const back = words.map(w => FR_MONTHS.indexOf(w)).filter(i => i >= 0).map(i => (dt.getMonth() - i + 12) % 12);
+    if (!back.length) return own;
+    const t = new Date(dt.getFullYear(), dt.getMonth() - Math.min(...back), 1);
+    return `${t.getFullYear()}-${pad(t.getMonth() + 1)}`;
+  }
+  return { invoiceMonth, billable, quarterOf, billing, inForfait, pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
 })();
 </script>
 
@@ -1184,7 +1200,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.26.0';
+const APP_VERSION = '1.27.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -4221,11 +4237,39 @@ function viewBilling() {
     <button class="tile tile-btn" data-action="prod-margin" ${prodTotal ? '' : 'disabled'}><span>Dont produits</span><b>${eur(prodTotal)}</b>${(() => { const mg = productMargin(lines); return mg.soldKnown ? `<small class="muted">marge ${eur(mg.margin)}</small>` : ''; })()}</button></div>
     <p class="hint">Montants sans TVA (franchise en base). Sur tes factures : « TVA non applicable, art. 293 B du CGI ».</p>`;
   const plan = L.billing(m, allLines(), billMode, lineKey), byName = (x, y) => billName(x.key, x.lines).localeCompare(billName(y.key, y.lines), 'fr');
-  if (!plan.due.length && !plan.pending.length && !plan.cash.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>`; return h; }
-  if (plan.due.length) h += `<h2 class="bsect">À facturer en ${monthLabel(m)}</h2>` + plan.due.sort(byName).map(g => billCard(g, 'due')).join('');
+  // Factures du Mac : leur état (envoyée, payée) est affiché sur la carte du client, les autres sont listées en bas
+  const free = macInvoices(m); plan.due.sort(byName).forEach(g => { g.docs = takeInvoices(free, g); });
+  const others = free.sort((x, y) => String(x.clientName || '').localeCompare(String(y.clientName || ''), 'fr'));
+  if (!plan.due.length && !plan.pending.length && !plan.cash.length && !others.length) { h += `<div class="empty-state"><h2>Rien à facturer en ${monthLabel(m)}</h2><p>Chaque passage validé depuis le planning crée une ligne ici, au prix de la fiche. Les produits facturés et les achats validés dans Besoins s’ajoutent au client concerné.</p></div>`; return h; }
+  const billed = g => g.docs.length > 0 || !!S.invoiced[g.invKey], todo = plan.due.filter(g => !billed(g)), done = plan.due.filter(billed);
+  if (todo.length) h += `<h2 class="bsect">À facturer en ${monthLabel(m)}</h2>` + todo.map(g => billCard(g, 'due')).join('');
+  if (done.length) h += `<h2 class="bsect">Facturé en ${monthLabel(m)} <small class="muted">${docsSummary(done.flatMap(g => g.docs))}</small></h2>` + done.map(g => billCard(g, 'due')).join('');
   if (plan.cash.length) h += `<h2 class="bsect">À encaisser · comptant <small class="muted">tous mois confondus</small></h2>` + plan.cash.sort(byName).map(g => billCard(g, 'cash')).join('');
   if (plan.pending.length) h += `<h2 class="bsect">En cours · trimestriel <small class="muted">à facturer fin ${MONTHS[+plan.quarter.end.slice(5) - 1]}</small></h2>` + plan.pending.sort(byName).map(g => billCard(g, 'pending')).join('');
+  if (others.length) h += `<h2 class="bsect">${plan.due.length ? 'Autres factures' : 'Factures'} du Mac <small class="muted">${docsSummary(others)}</small></h2><section class="card" id="mac-inv"><div class="qlist">${others.map(d => `<div class="qitem" style="cursor:default"><span class="qt"><strong>${esc(d.clientName || 'Client')}</strong><span class="muted sm">${esc(d.number || '')} · ${docDay(d.date)}${d.state === 'paid' && d.paidAt ? ` · payée le ${docDay(d.paidAt)}` : ''}</span></span><span style="display:grid;justify-items:end;gap:4px"><b>${eur((+d.total || 0) / 100)}</b>${docBadge(d)}</span></div>`).join('')}</div></section>`;
   return h;
+}
+/* Factures du Mac (base partagée, en direct) */
+const docDay = ms => { const d = new Date(+ms); return shortDate(`${d.getFullYear()}-${L.pad(d.getMonth() + 1)}-${L.pad(d.getDate())}`); };
+const DOC_BADGE = { draft: ['', 'Brouillon'], sent: ['info', 'Envoyée'], overdue: ['warn', 'En retard'], paid: ['ok', 'Payée'] };
+const docBadge = d => { const [c, t] = DOC_BADGE[d.state] || DOC_BADGE.draft; return `<span class="badge ${c}">${t}</span>`; };
+function macInvoices(m) {
+  const org = (S.mac.org || {}).organizationId;
+  return Object.values(S.mac_docs).filter(d => d && !d.deleted && d.kind === 'invoice' && d.state !== 'void' && (!org || !d.organizationId || d.organizationId === org) && L.invoiceMonth(d) === m);
+}
+/** Retire de `free` et renvoie les factures de cette carte : celles préparées depuis Tournée, sinon une facture manuelle du même montant */
+function takeInvoices(free, g) {
+  const p = S.pools[g.key], name = normName(normClientName(billName(g.key, g.lines.length ? g.lines : g.included)).name), ids = [p && p.macId, p && p.ardoiseRef].filter(Boolean);
+  const mine = free.filter(d => ids.includes(d.clientId) || (!(p && p.macId) && name && normName(normClientName(d.clientName || '').name) === name));
+  const imported = mine.filter(d => String(d.importKey || '').startsWith('tournee:')), sum = Math.round(lineSum(g.lines) * 100);
+  const same = sum > 0 && !imported.length ? mine.find(d => Math.round(+d.total) === sum) : null;
+  const take = imported.length ? imported : same ? [same] : [];
+  take.forEach(d => free.splice(free.indexOf(d), 1));
+  return take;
+}
+function docsSummary(docs) {
+  const sum = f => docs.filter(f).reduce((a, d) => a + (+d.total || 0), 0) / 100, paid = sum(d => d.state === 'paid'), wait = sum(d => d.state === 'sent' || d.state === 'overdue');
+  return [paid ? `${eur(paid)} payés` : '', wait ? `${eur(wait)} en attente` : ''].filter(Boolean).join(' · ');
 }
 const BILL_MODES = { mensuelle: 'Mensuelle', trimestrielle: 'Trimestrielle', comptant: 'Comptant', forfait: 'Forfait payé d’avance' };
 const billMode = k => { const p = S.pools[k]; return p && BILL_MODES[p.billing] ? p.billing : 'mensuelle'; };
@@ -4242,18 +4286,22 @@ function forfaitInfo(k) {
 function billCard(g, sect) {
   const k = g.key, byDate = (a, b) => (a.date || '').localeCompare(b.date || '');
   const ls = g.lines.slice().sort(byDate), inc = (g.included || []).slice().sort(byDate), isGuest = k.startsWith('g:');
+  const docs = g.docs || [], doc = docs.find(d => d.state === 'draft') || docs.find(d => d.state !== 'paid') || docs[0]; // la moins avancée
   const sum = lineSum(ls), open = UI.openBill[k], inv = sect === 'due' && S.invoiced[g.invKey];
   const cnt = (arr, kind, one) => { const n = arr.filter(l => l.kind === kind).length; return n ? `${n} ${one}${n > 1 ? 's' : ''}` : ''; };
   const ff = g.mode === 'forfait' ? forfaitInfo(k) : null;
   const tags = [isGuest ? 'sans fiche' : '', g.mode === 'trimestrielle' ? quarterTxt(g.quarter) : '', g.mode === 'comptant' ? 'comptant' : '',
     cnt(ls, 'passage', 'passage'), cnt(ls, 'ponctuel', 'ponctuel'), cnt(ls, 'produit', 'produit'),
     inc.length ? `${inc.length} inclus au forfait` : '', ff && ff.planned ? `forfait ${ff.done}/${ff.planned} passages` : ''].filter(Boolean).join(' · ');
-  const badge = sect === 'cash' ? '<span class="badge warn">À encaisser</span>' : sect === 'pending' ? `<span class="badge">Fin ${MONTHS[+g.quarter.end.slice(5) - 1]}</span>` : !ls.length ? '<span class="badge ok">Inclus</span>' : inv ? '<span class="badge ok">Facturé</span>' : '<span class="badge">À facturer</span>';
+  const badge = sect === 'cash' ? '<span class="badge warn">À encaisser</span>' : sect === 'pending' ? `<span class="badge">Fin ${MONTHS[+g.quarter.end.slice(5) - 1]}</span>` : doc ? docBadge(doc) : !ls.length ? '<span class="badge ok">Inclus</span>' : inv ? '<span class="badge ok">Facturé</span>' : '<span class="badge">À facturer</span>';
   const row = (l, included) => `<tr${included ? ' class="muted"' : ''}><td>${l.date ? shortDate(l.date) : ''}</td><td>${esc(l.label)}${l.source === 'achat' ? ' <small class="muted">(achat)</small>' : ''}${included ? ' <small>(inclus au forfait)</small>' : ''}</td><td class="r">${nf(l.qty, 2)}${l.unit ? ' × ' + esc(l.unit) : ''}</td><td class="r">${included ? '—' : eur(l.unitPrice)}</td><td class="r">${included ? '—' : eur((+l.qty || 0) * (+l.unitPrice || 0))}</td><td class="r"><button class="icon-btn" data-action="line-del" data-id="${l.id}" aria-label="Supprimer la ligne">${ICON.x}</button></td></tr>`;
   const act = sect === 'cash' ? `<button class="btn sm primary" data-action="bill-cash" data-id="${esc(k)}">Encaissé · ${eur(sum)}</button>`
-    : sect === 'due' && ls.length ? `<button class="btn sm ${inv ? 'ghost' : 'primary'}" data-action="bill-invoiced" data-key="${esc(g.invKey)}">${inv ? 'Marquer non facturé' : 'Marquer comme facturé'}</button>` : '';
+    : sect === 'due' && ls.length && !doc ? `<button class="btn sm ${inv ? 'ghost' : 'primary'}" data-action="bill-invoiced" data-key="${esc(g.invKey)}">${inv ? 'Marquer non facturé' : 'Marquer comme facturé'}</button>` : '';
   const note = sect === 'pending' ? `<p class="hint">Facture groupée ${quarterTxt(g.quarter)} : elle passera dans « À facturer » en ${MONTHS[+g.quarter.end.slice(5) - 1]}.</p>`
-    : sect === 'cash' ? '<p class="hint">Pas de facture sur le Mac. Touche « Encaissé » quand il te règle : ces lignes disparaissent, les suivantes repartent de zéro.</p>' : '';
+    : sect === 'cash' ? '<p class="hint">Pas de facture sur le Mac. Touche « Encaissé » quand il te règle : ces lignes disparaissent, les suivantes repartent de zéro.</p>' : docs.map(d => {
+      const total = (+d.total || 0) / 100, txt = { draft: 'en brouillon sur le Mac, pas encore envoyée', sent: 'envoyée, en attente de paiement', overdue: 'envoyée, en retard de paiement', paid: d.paidAt ? `payée le ${docDay(d.paidAt)}` : 'payée' }[d.state] || d.state;
+      return `<p class="hint">Facture ${esc(d.number || '')} de ${eur(total)} : ${txt}.${docs.length === 1 && Math.abs(total - sum) >= 0.01 ? ` <b>Le montant diffère de cette fiche (${eur(sum)}) : une ligne a changé d’un côté.</b>` : ''}</p>`;
+    }).join('');
   return `<section class="bclient"><button data-action="bill-toggle" data-id="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}"><span class="bt"><strong>${esc(billName(k, ls.length ? ls : inc))}</strong><span class="muted sm">${tags}</span></span><span style="display:grid;justify-items:end;gap:4px"><span class="bsum">${eur(sum)}</span>${badge}</span></button>
     ${open ? `<div class="bdetail"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Libellé</th><th class="r">Qté</th><th class="r">PU</th><th class="r">Total</th><th></th></tr></thead><tbody>
       ${ls.map(l => row(l, false)).join('')}${inc.map(l => row(l, true)).join('')}

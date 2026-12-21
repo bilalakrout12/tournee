@@ -400,6 +400,47 @@ describe('une seule liste de clients', () => {
   });
 });
 
+describe('état des factures du Mac', () => {
+  test('envoyée, payée, brouillon, montant différent, facture manuelle, mois sans passage', async () => {
+    const app = await openApp();
+    const pool = (name, o) => ({ active: true, name, address: 'Gassin', volume: 50, freqByMonth: Array(12).fill(1), price: 70, duration: 40, createdAt: 1, ...o });
+    const line = poolId => ({ poolId, month: '2026-11', date: '2026-11-17', kind: 'passage', source: 'visite', label: 'Entretien', qty: 1, unit: '', unitPrice: 70 });
+    const doc = (clientName, clientId, state, o = {}) => ({ kind: 'invoice', organizationId: 'o1', number: '#' + clientId, clientId, clientName, state, date: Date.parse('2026-11-30T11:00:00Z'), total: 7000, importKey: `tournee:${clientId}:2026-11`, lineItems: [], ...o });
+    await app.remote('mac/org', { organizationId: 'o1' });
+    await app.remote('pools/a', pool('M. ENVOYE Jean', { ardoiseRef: 'ma' }));
+    await app.remote('pools/b', pool('Mme PAYEE Anne', { macId: 'mb' }));
+    await app.remote('pools/c', pool('M. RIEN Luc'));
+    await app.remote('pools/d', pool('M. MANUEL Paul'));
+    for (const k of ['a', 'b', 'c', 'd']) await app.remote('lines/l' + k, line(k));
+    await app.remote('mac_docs/1', doc('ENVOYE Jean', 'ma', 'sent', { total: 9000 }));
+    await app.remote('mac_docs/2', doc('PAYEE Anne', 'mb', 'draft'));
+    await app.remote('mac_docs/3', doc('RIEN Luc', 'mc', 'paid', { importKey: null, date: Date.parse('2026-11-03T11:00:00Z'), lineItems: [{ description: 'ENTRETIEN 14 Octobre' }] }));
+    await app.remote('mac_docs/4', doc('MANUEL Paul', 'md', 'sent', { importKey: null }));
+    await app.remote('mac_docs/5', doc('PHOTO Client', 'mp', 'sent', { organizationId: 'photo' }));
+    await app.page.waitForFunction(() => Object.keys(window.__T.S.mac_docs).length === 5 && window.__T.S.lines.ld);
+    const go = m => app.page.evaluate(x => { window.__T.UI.tab = 'facturation'; window.__T.UI.billMonth = x; window.__T.render(); }, m);
+    const badges = () => app.page.$$eval('.bclient', l => Object.fromEntries(l.map(x => [x.querySelector('strong').textContent, x.querySelector('.badge').textContent])));
+    await go('2026-11');
+    assert.deepEqual(await badges(), { 'M. RIEN Luc': 'À facturer', 'M. ENVOYE Jean': 'Envoyée', 'M. MANUEL Paul': 'Envoyée', 'Mme PAYEE Anne': 'Brouillon' });
+    assert.equal(await app.page.locator('#mac-inv').count(), 0, 'ni octobre, ni l’autre entreprise');
+    await app.page.click('[data-action=bill-toggle][data-id=a]');
+    assert.match(await app.page.locator('.bdetail').innerText(), /90,00\s€[\s\S]*montant diffère/);
+    assert.equal(await app.page.locator('[data-action=bill-invoiced]').count(), 0);
+    // Payée sur le Mac : visible en direct
+    await app.remote('mac_docs/2', doc('PAYEE Anne', 'mb', 'paid', { paidAt: Date.parse('2026-12-05T11:00:00Z') }));
+    await app.page.waitForFunction(() => /Payée/.test(document.getElementById('view').innerText));
+    assert.match(await app.page.locator('#view').innerText(), /70,00\s€ payés · 160,00\s€ en attente/);
+    await app.page.click('[data-action=bill-toggle][data-id=b]');
+    assert.match(await app.page.locator('#view').innerText(), /payée le/);
+    // Mois sans passage dans Tournée : les factures du Mac sont listées quand même
+    await go('2026-10');
+    assert.match(await app.page.locator('#mac-inv').innerText(), /RIEN Luc[\s\S]*Payée/);
+    noErrors(app);
+    if (process.env.SHOT) { await go('2026-11'); await app.page.screenshot({ path: process.env.SHOT }); }
+    await app.close();
+  });
+});
+
 describe('notifications de paiement', () => {
   test('activer, tester, désactiver depuis Réglages', async () => {
     const calls = [];

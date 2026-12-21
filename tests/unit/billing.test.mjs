@@ -67,3 +67,17 @@ describe('modes de facturation', () => {
     for (let mo = 1; mo <= 12; mo++) { const m = `2026-${String(mo).padStart(2, '0')}`; assert.deepEqual(mac(m), iphone(m), m); }
   });
 });
+
+describe('mois d’une facture du Mac', () => {
+  const at = (iso, o = {}) => ({ date: new Date(iso + 'T12:00:00').getTime(), lineItems: [], ...o });
+  const text = t => ({ lineItems: [{ description: t }] });
+  test('import, dates de passage, mois cité, puis date', () => {
+    assert.equal(L.invoiceMonth(at('2026-12-02', { importKey: 'tournee:abc:2026-11' })), '2026-11');
+    assert.equal(L.invoiceMonth(at('2026-11-03', { lineItems: [{ serviceDates: '["2026-10-02","2026-10-14"]' }] })), '2026-10');
+    assert.equal(L.invoiceMonth(at('2026-11-03', text('ENTRETIEN COMPLET\n1er Octobre\n14 Octobre'))), '2026-10');
+    assert.equal(L.invoiceMonth(at('2027-01-04', text('28 Décembre'))), '2026-12');
+    assert.equal(L.invoiceMonth(at('2026-10-06', text('30 août, 2 septembre'))), '2026-09');
+    assert.equal(L.invoiceMonth(at('2026-11-03', text('Joint de pompe'))), '2026-11');
+    assert.equal(L.invoiceMonth(at('2026-11-03', { lineItems: null, subject: null })), '2026-11');
+  });
+});
