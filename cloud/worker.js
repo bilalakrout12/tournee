@@ -2,6 +2,7 @@ import { connect } from 'cloudflare:sockets';
 import { MONTHS_FR, monthIdx, makePeriod, quotePeriod, normClientName } from './shared.js';
 import { gmailHtml, gmailText } from './signature.js';
 import { bankReady, bankStatus, checkPayments, disconnect, finishAuth, listBanks, listCredits, startAuth } from './bank.js';
+import { morning, sendDayNow } from './day.js';
 import { notify, publicKey, subscribe, unsubscribe } from './push.js';
 // Tournée — connecteur pour Claude (serveur MCP sur Cloudflare Workers)
 // Permet de créer un devis en une phrase, Mac éteint : lit les réglages copiés par Tournée Mac
@@ -747,6 +748,7 @@ async function sendApi(req, env) {
 }
 
 // ---------- Notifications iPhone (voir push.js) ----------
+const tomtomOf = env => env.TOMTOM_KEY ? (a, b, at) => tomtomLeg(env, a, b, at) : null;
 async function pushApi(req, env) {
   const h = cors(req);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
@@ -759,6 +761,7 @@ async function pushApi(req, env) {
     if (b.action === 'key') return json({ key: await publicKey(fs) }, 200, h);
     if (b.action === 'subscribe') { await subscribe(env, fs, b.subscription); return json({ ok: true }, 200, h); }
     if (b.action === 'unsubscribe') { await unsubscribe(fs, b.endpoint); return json({ ok: true }, 200, h); }
+    if (b.action === 'day') return json(await sendDayNow(env, fs, tomtomOf(env)), 200, h);
     if (b.action === 'test') return json({ sent: await notify(env, fs, { title: '210,00 € reçus', body: 'Test : voilà à quoi ressemblera un paiement client.', tag: 'test' }) }, 200, h);
     return json({ error: 'bad_action', message: 'Action inconnue.' }, 400, h);
   } catch (e) { return json({ error: 'push', message: String(e.message || e) }, 502, h); }
@@ -881,8 +884,12 @@ async function oauth(req, env, url) {
 }
 
 export default {
-  /** Lecture automatique du compte (voir [triggers] dans wrangler.toml) */
-  async scheduled(_event, env, ctx) { ctx.waitUntil(checkPayments(env, fsApi(env)).then(r => console.log('Banque', JSON.stringify(r)), e => console.log('Banque', String(e && e.message || e)))); },
+  /** Tâches automatiques (voir [triggers] dans wrangler.toml) : message du matin, lecture du compte bancaire */
+  async scheduled(event, env, ctx) {
+    const day = String(event.cron || '').startsWith('*/15'), name = day ? 'Matin' : 'Banque', fs = fsApi(env);
+    const job = day ? morning(env, fs, tomtomOf(env), new Date(event.scheduledTime || Date.now())) : checkPayments(env, fs);
+    ctx.waitUntil(job.then(r => console.log(name, JSON.stringify(r)), e => console.log(name, String(e && e.message || e))));
+  },
   async fetch(req, env0) {
     // Jeton nettoyé : un copier-coller peut ajouter un retour à la ligne ou des espaces
     const env = { ...env0, MCP_TOKEN: String(env0.MCP_TOKEN || '').trim() };

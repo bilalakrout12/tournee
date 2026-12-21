@@ -418,6 +418,11 @@ describe('notifications de paiement', () => {
     await app.page.waitForFunction(() => /Test envoyé/.test(document.body.innerText));
     assert.deepEqual(calls.map(c => c.action), ['key', 'subscribe', 'test']);
     assert.equal(Buffer.from(calls[1].subscription.p256dh, 'base64url').length, 65);
+    await app.page.selectOption('[name=day-msg]', '06:30');
+    await app.page.waitForFunction(() => window.__T.settings().dayMsg === '06:30');
+    await app.page.click('[data-action=push-day]');
+    await app.page.waitForFunction(() => /Message envoyé/.test(document.body.innerText));
+    assert.equal(await app.page.inputValue('[name=day-msg]'), '06:30');
     await app.page.click('[data-action=push-off]');
     await app.page.waitForSelector('[data-action=push-on]');
     assert.equal(calls.at(-1).endpoint, 'https://web.push.apple.com/abc');

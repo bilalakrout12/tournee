@@ -392,4 +392,29 @@ describe('notifications de paiement (/push et lecture automatique)', () => {
     take(); await post('/push', { action: 'test' });
     assert.equal(take().length, 0);
   });
+
+  test('message du matin : à l’heure de Paris, une fois par jour, avec le trafic réel', async () => {
+    await post('/push', { action: 'subscribe', subscription: sub('/push/a') });
+    const at = async iso => { let p; await worker.scheduled({ cron: '*/15 4-9 * * *', scheduledTime: Date.parse(iso) }, env, { waitUntil: x => { p = x; } }); await p; return take().map(open).map(x => [x.title, x.body]); };
+    B.seed('pools/a', { name: 'A', gps: { lat: 43.27, lng: 6.58 }, duration: 45 });
+    const stop = (id, o) => B.seed('stops/' + id, { poolId: 'a', date: '2027-01-12', type: 'entretien', status: 'prevu', order: 1, ...o });
+    B.seed('settings/main', { startGps: { lat: 43.25, lng: 6.53 } });
+    assert.deepEqual(await at('2027-01-12T06:30:00Z'), [], 'jour sans passage : rien');
+    stop('s1'); stop('s2', { order: 2 }); stop('s3', { order: 3, type: 'ponctuel', duration: 60 });
+    assert.deepEqual(await at('2027-01-12T06:15:00Z'), [], '7 h 15 : trop tôt');
+    // TomTom simulé : 15 min par trajet, + 3 min par arrêt : 540 + 3×18 + 45 + 45 + 60 + 15 = 759
+    assert.deepEqual(await at('2027-01-12T06:30:00Z'), [['2 entretiens et 1 intervention aujourd’hui', 'Départ 9 h, fin prévue vers 12 h 39']]);
+    assert.deepEqual(await at('2027-01-12T06:45:00Z'), [], 'une seule fois');
+    // Été : 7 h 30 à Paris = 5 h 30 UTC ; départ réglé à 7 h : prévenu à 6 h 30
+    stop('e1', { date: '2027-07-06' }); stop('e2', { date: '2027-07-07' }); stop('e3', { date: '2027-07-08', status: 'fait' });
+    B.seed('settings/main', { startGps: null, dayStart: { '2027-07-07': '07:00' } });
+    assert.deepEqual(await at('2027-07-06T05:15:00Z'), []);
+    assert.deepEqual(await at('2027-07-06T05:30:00Z'), [['1 entretien aujourd’hui', 'Départ 9 h, fin prévue vers 9 h 45']]);
+    assert.deepEqual(await at('2027-07-07T04:30:00Z'), [['1 entretien aujourd’hui', 'Départ 7 h, fin prévue vers 7 h 45']]);
+    assert.deepEqual(await at('2027-07-08T05:30:00Z'), [], 'tournée déjà commencée');
+    B.seed('settings/main', { dayMsg: 'off' });
+    stop('e4', { date: '2027-07-09' });
+    assert.deepEqual(await at('2027-07-09T05:30:00Z'), []);
+    assert.equal((await post('/push', { action: 'day' })).empty, true);
+  });
 });

@@ -36,6 +36,7 @@ const sources = [
   { name: 'cloud/worker.js', code: readFileSync(new URL('cloud/worker.js', root), 'utf8'), filePath: 'cloud/worker.js' },
   { name: 'cloud/bank.js', code: readFileSync(new URL('cloud/bank.js', root), 'utf8'), filePath: 'cloud/bank.js' },
   { name: 'cloud/push.js', code: readFileSync(new URL('cloud/push.js', root), 'utf8'), filePath: 'cloud/push.js' },
+  { name: 'cloud/day.js', code: readFileSync(new URL('cloud/day.js', root), 'utf8'), filePath: 'cloud/day.js' },
 ];
 let problems = 0;
 for (const s of sources) {

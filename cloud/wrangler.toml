@@ -17,4 +17,5 @@ SMTP_BCC = "aquaprestige83+envoyes@gmail.com"
 # Lecture automatique des virements reçus, en heure UTC : 8 h, 12 h, 16 h et 20 h en hiver, une heure de plus en été.
 # Les banques n'acceptent qu'environ 4 lectures par jour quand l'utilisateur n'est pas devant l'écran.
 [triggers]
-crons = ["0 7,11,15,19 * * *"]
+# Message du matin : vérifié tous les quarts d'heure entre 4 h et 10 h UTC, envoyé à l'heure réglée sur l'iPhone (cloud/day.js).
+crons = ["0 7,11,15,19 * * *", "*/15 4-9 * * *"]
