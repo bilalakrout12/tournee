@@ -5,7 +5,7 @@
 import { getApps, initializeApp } from "firebase/app";
 import { billable, dueByClient } from "src/utils/billing";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { collection, deleteDoc, doc, getDocs, initializeFirestore, onSnapshot, query, setDoc, where, type Unsubscribe } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, initializeFirestore, onSnapshot, query, setDoc, where, type Unsubscribe } from "firebase/firestore";
 
 const CONFIG = {
   apiKey: "AIzaSyDvG1t3IAzbsNyVKGy9-XkX6-LEnmv6eJ8",
@@ -251,6 +251,7 @@ export const buildMonth = (s: CloudState, month: string) => {
       );
       return {
         client: {
+          macId: p.macId || null,
           ardoiseId: p.ardoiseRef || null,
           name: p.name || "Client archivé",
           address: p.address || "",
@@ -354,6 +355,26 @@ export const fetchProductLines = async () => {
   if (!currentUid) throw new Error("Connecte-toi à Tournée d'abord (encart Tournée, page Factures).");
   const snap = await getDocs(query(collection(db, "users", currentUid, "lines"), where("kind", "==", "produit")));
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+};
+/** Tous les passages d'une ou plusieurs fiches (lecture ponctuelle, pour le bilan de saison) */
+export const fetchVisits = async (poolIds: string[]) => {
+  if (!currentUid) throw new Error("Connecte-toi à Tournée d'abord (encart Tournée, page Factures).");
+  const uid = currentUid;
+  const snaps = await Promise.all(
+    poolIds.map((id) => getDocs(query(collection(db, "users", uid, "visits"), where("poolId", "==", id)))),
+  );
+  return snaps.flatMap((snap) => snap.docs.map((d) => ({ id: d.id, ...dec(d.data()) })));
+};
+/** Photo d'un passage (copie réduite faite par l'iPhone), en data URL ; null si elle n'est pas dans le cloud */
+export const fetchPhoto = async (id: string): Promise<string | null> => {
+  const snap = await getDoc(userDoc("photos", id));
+  const x = snap.data() as any;
+  return x?.b64 ? `data:${x.type || "image/jpeg"};base64,${x.b64}` : null;
+};
+/** Zones idéales réglées sur l'iPhone (pH, chlore…) */
+export const fetchThresholds = async (): Promise<Record<string, { min: number; max: number }>> => {
+  const snap = await getDoc(userDoc("settings", "main"));
+  return (snap.data() as any)?.th || {};
 };
 export const isCloudReady = () => state.status === "ready" && !!currentUid;
 

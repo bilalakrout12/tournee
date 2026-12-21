@@ -1,10 +1,10 @@
-import { useEffect, useState, startTransition } from "react";
+import { useEffect, useState, startTransition, useSyncExternalStore } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Form, Input, InputNumber, Modal, Select, Button, Popconfirm, Spin, Divider, Typography } from "antd";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Trans } from "@lingui/react/macro";
 import { t } from "@lingui/core/macro";
-import { DeleteOutlined } from "@ant-design/icons";
+import { DeleteOutlined, FileTextOutlined } from "@ant-design/icons";
 import isEmpty from "lodash/isEmpty";
 import get from "lodash/get";
 import { invoke } from "@tauri-apps/api/core";
@@ -16,7 +16,9 @@ import {
   clientServicePricesAtom,
   setClientServicePricesAtom,
 } from "src/atoms/service";
+import SeasonModal from "src/components/clients/season-modal";
 import { generateClientCode } from "src/utils/client";
+import { getCloud, subscribeCloud } from "src/utils/cloud";
 import { CIVILITIES } from "src/utils/messages";
 
 const submittingAtom = atom(false);
@@ -32,6 +34,9 @@ const ClientForm = () => {
   const deleteClient = useSetAtom(deleteClientAtom);
   const [invoiceCount, setInvoiceCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [seasonOpen, setSeasonOpen] = useState(false);
+  const cloud = useSyncExternalStore(subscribeCloud, getCloud);
+  const pools = clientId ? (Object.values(cloud.pools) as any[]).filter((p) => p.macId === clientId) : [];
   const services = useAtomValue(servicesAtom);
   const setServices = useSetAtom(setServicesAtom);
   const clientPrices = useAtomValue(clientServicePricesAtom);
@@ -111,6 +116,7 @@ const ClientForm = () => {
   }, [clientId]);
 
   return (
+    <>
     <Modal
       title={clientId ? <Trans>Edit client</Trans> : <Trans>New client</Trans>}
       open={get(location.state, "clientModal", false)}
@@ -185,6 +191,16 @@ const ClientForm = () => {
       ) : (
         (!clientId || !isEmpty(client)) && (
           <Form form={form} layout="vertical" onFinish={handleSubmit}>
+            {pools.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
+                <Typography.Text type="secondary">
+                  {pools.length > 1 ? `${pools.length} piscines suivies sur l'iPhone` : "Piscine suivie sur l'iPhone"}
+                </Typography.Text>
+                <Button icon={<FileTextOutlined />} onClick={() => setSeasonOpen(true)}>
+                  Bilan de saison
+                </Button>
+              </div>
+            )}
             <Form.Item name="civility" style={{ marginBottom: 12 }}>
               <Select
                 allowClear
@@ -254,6 +270,8 @@ const ClientForm = () => {
         )
       )}
     </Modal>
+    {client && <SeasonModal open={seasonOpen} onClose={() => setSeasonOpen(false)} client={client} pools={pools} />}
+    </>
   );
 };
 

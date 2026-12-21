@@ -1184,7 +1184,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.23.2';
+const APP_VERSION = '1.24.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -3311,6 +3311,9 @@ function openPoolForm(id) {
   const fopts = (sel, short) => FREQ.map(([v, l, s]) => `<option value="${v}" ${sel !== '' && +sel === v ? 'selected' : ''}>${short ? s : l}</option>`).join('');
   const acc = p.access || {};
   const wk = L.isoWeek(today());
+  // Une seule liste de clients : une nouvelle fiche peut partir d'un client du Mac qui n'a pas encore de piscine
+  const linkedIds = new Set(Object.values(S.pools).map(x => x.macId).filter(Boolean));
+  const macFree = id ? [] : ((S.mac.clients || {}).list || []).filter(c => c.id && c.name && !linkedIds.has(c.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const defLife = t => { const k = EQUIP[t] && EQUIP[t].life; return k ? st.equipLife[k] : null; };
   const eqHtml = () => state.equipment.length ? state.equipment.map((e, i) => `<div class="prow eqrow" data-i="${i}">
       <select data-f="type" aria-label="Type de matériel">${opts(Object.fromEntries(Object.entries(EQUIP).map(([k, v]) => [k, v.label])), e.type)}</select>
@@ -3324,6 +3327,7 @@ function openPoolForm(id) {
     title: id ? `Modifier · ${p.name}` : 'Nouvelle piscine',
     html: `<form class="form" id="pform" novalidate>
       <fieldset><legend>Client</legend>
+        ${macFree.length ? `<label class="f"><span>Reprendre un client du Mac <small>(facultatif)</small></span><select id="mac-client"><option value="">Nouveau client</option>${macFree.map(c => `<option value="${esc(c.id)}">${esc([c.civility, c.name].filter(Boolean).join(' '))}</option>`).join('')}</select></label>` : ''}
         <label class="f" data-req="name"><span>Nom du client <small>(M. NOM Prénom)</small></span><input name="name" value="${esc(p.name || '')}" autocomplete="off" placeholder="M. DUPONT Jean"></label>
         <div class="grid2"><label class="f"><span>Téléphone</span><input name="phone" type="tel" value="${esc(p.phone || '')}"></label><label class="f"><span>E-mail</span><input name="email" type="email" value="${esc(p.email || '')}"></label></div>
       </fieldset>
@@ -3377,6 +3381,13 @@ function openPoolForm(id) {
   };
   const billUi = () => { const m = f.elements.billing.value; $('#bill-hint', el).textContent = BILL_HINT[m] || ''; $('#forfait-box', el).hidden = m !== 'forfait'; };
   billUi(); f.elements.billing.addEventListener('change', billUi);
+  const macSel = $('#mac-client', el);
+  if (macSel) macSel.addEventListener('change', () => {
+    const c = macFree.find(x => x.id === macSel.value);
+    f.elements.name.value = c ? [c.civility, c.name].filter(Boolean).join(' ') : '';
+    f.elements.phone.value = c ? c.phone || '' : ''; f.elements.email.value = c ? c.email || '' : '';
+    f.elements.address.value = c ? String(c.address || '').replace(/\s*\n+\s*/g, ', ') : '';
+  });
   el.addEventListener('input', e => {
     const t = e.target, row = t.closest('.prow');
     if (row && $('#eqrows', el).contains(row)) {
@@ -3427,7 +3438,7 @@ function openPoolForm(id) {
       const box = $('#perr', el);
       if (errs.length) { box.hidden = false; box.textContent = 'À corriger : ' + errs.join(', ') + '.'; box.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       const doc = {
-        ...(id ? clone(S.pools[id]) : { createdAt: Date.now() }), active: true,
+        ...(id ? clone(S.pools[id]) : { createdAt: Date.now(), ...(macSel && macSel.value ? { macId: macSel.value } : {}) }), active: true,
         name: normClientName(name).full || name, phone: v('phone'), email: v('email'), address: v('address'), gps: gps || null,
         dims: { L: L.num(v('dL')), l: L.num(v('dl')), p: L.num(v('dp')) }, volume,
         filtration: v('filtration'), coverage: v('coverage'), treatment: v('treatment'), elecUnit: v('elecUnit'), elecWinter: v('treatment') === 'electrolyseur' && f.elements.elecWinter.checked,

@@ -377,6 +377,29 @@ describe('prix d’achat saisi hors Réglages', () => {
   });
 });
 
+describe('une seule liste de clients', () => {
+  test('nouvelle fiche à partir d’un client du Mac : coordonnées reprises, client rattaché, plus proposé ensuite', async () => {
+    const app = await openApp();
+    await app.remote('mac/clients', { list: [{ id: 'mc1', civility: 'M.', name: 'RIVE Marc', phone: '06 10 20 30 40', email: 'r@ex.fr', address: '3 rue B\n83310 Cogolin' }, { id: 'mc2', name: 'LIBRE Zoé' }] });
+    await app.page.waitForFunction(() => window.__T.S.mac.clients && window.__T.S.mac.clients.list.length === 2);
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.click('[data-action=new-pool]');
+    await app.page.selectOption('#mac-client', 'mc1');
+    assert.equal(await app.page.inputValue('.sheet [name=name]'), 'M. RIVE Marc');
+    assert.equal(await app.page.inputValue('.sheet [name=address]'), '3 rue B, 83310 Cogolin');
+    await app.page.fill('.sheet [name=gps]', '43.25, 6.53');
+    await app.page.fill('.sheet [name=volume]', '40');
+    await app.page.click('.sheet [data-v=save]');
+    await app.page.waitForFunction(() => Object.values(window.__T.S.pools).some(p => p.macId === 'mc1' && p.phone === '06 10 20 30 40'));
+    await app.page.click('.tabs [data-tab=piscines]');
+    await app.page.evaluate(() => { window.__T.UI.poolId = null; window.__T.render(); });
+    await app.page.click('[data-action=new-pool]');
+    assert.deepEqual(await app.page.$$eval('#mac-client option', o => o.map(x => x.value)), ['', 'mc2']);
+    noErrors(app);
+    await app.close();
+  });
+});
+
 describe('modes de facturation', () => {
   test('comptant : cumul tous mois, rappel au passage, Encaissé ; trimestriel groupé ; réglage sur la fiche', async () => {
     const app = await openApp();

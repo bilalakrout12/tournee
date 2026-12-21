@@ -13,6 +13,7 @@ import { APP_NAME } from "src/utils/brand";
 import { getCloud, subscribeCloud } from "src/utils/cloud";
 import { importRemoteQuotes, pushMirror } from "src/utils/remote";
 import { syncShared } from "src/utils/sync";
+import { syncLinks } from "src/utils/link";
 import { setClientsAtom } from "src/atoms/client";
 import { setInvoicesAtom } from "src/atoms/invoice";
 
@@ -68,6 +69,10 @@ export default function BaseLayout() {
         .join(","),
     )
     .join("|");
+  // Fiches de l'iPhone nouvelles, ou dont les coordonnées ont changé
+  const poolsKey = Object.values(cloud.pools || {})
+    .map((p: any) => [p.id, p.macId, p.name, p.phone, p.email, p.address, p.active].join("~"))
+    .join("|");
 
   // Devis faits sur l'iPhone → base du Mac ; réglages du Mac → cloud (pour les devis suivants)
   useEffect(() => {
@@ -89,6 +94,12 @@ export default function BaseLayout() {
       await pushMirror(organizationId);
       // Base partagée : clients, factures, devis, prestations
       const rep = await syncShared(organizationId);
+      // Une seule liste de clients : fiches de l'iPhone rattachées aux clients du Mac
+      const links = await syncLinks(organizationId);
+      if (alive && links.linked + links.created + links.updated > 0) {
+        if (links.created > 0) messageApi.success(links.created > 1 ? `${links.created} clients ajoutés depuis l'iPhone` : "Client ajouté depuis l'iPhone");
+        if (window.location.pathname.startsWith("/clients")) refreshClients();
+      }
       if (rep.applied > 0 && alive) {
         messageApi.info(`${rep.applied} modification${rep.applied > 1 ? "s" : ""} reçue${rep.applied > 1 ? "s" : ""} (Claude ou iPhone)`);
         const path = window.location.pathname;
@@ -105,7 +116,7 @@ export default function BaseLayout() {
       window.clearInterval(timer);
       window.removeEventListener("focus", run);
     };
-  }, [cloud.status, organizationId, quotesKey, sharedKey]);
+  }, [cloud.status, organizationId, quotesKey, sharedKey, poolsKey]);
 
   if (!organizationId) {
     navigate("/");

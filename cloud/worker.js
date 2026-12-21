@@ -346,8 +346,11 @@ async function runTool(name, a, env, origin) {
   const fs = fsApi(env);
   if (name === 'chercher_clients') {
     const [cl, pools] = await Promise.all([fs.get('mac/clients'), fs.list('pools')]);
-    const mac = ((cl && cl.list) || []).map(c => ({ source: 'Tournée Mac', id_mac: c.id, nom: c.name, civilite: c.civility || '', adresse: c.address || '', email: c.email || '', telephone: c.phone || '' }));
-    const fiches = pools.filter(p => !p.demo && p.name).map(p => { const nn = normClientName(p.name); return { source: 'fiche iPhone', id_mac: p.ardoiseId || null, nom: nn.name || p.name, civilite: nn.civility, adresse: p.address || '', email: p.email || '', telephone: p.phone || '' }; });
+    // Une seule entrée par client : la fiche piscine rattachée (macId) est indiquée sur le client du Mac
+    const macIds = new Set(((cl && cl.list) || []).map(c => c.id));
+    const linked = pools.filter(p => !p.demo && p.active !== false && p.macId && macIds.has(p.macId));
+    const mac = ((cl && cl.list) || []).map(c => ({ source: 'Tournée Mac', id_mac: c.id, fiches_iphone: linked.filter(p => p.macId === c.id).map(p => p.id), nom: c.name, civilite: c.civility || '', adresse: c.address || '', email: c.email || '', telephone: c.phone || '' }));
+    const fiches = pools.filter(p => !p.demo && p.name && !linked.includes(p)).map(p => { const nn = normClientName(p.name); return { source: 'fiche iPhone', id_mac: null, fiches_iphone: [p.id], nom: nn.name || p.name, civilite: nn.civility, adresse: p.address || '', email: p.email || '', telephone: p.phone || '' }; });
     const q = norm(a && a.recherche);
     const all = [...mac, ...fiches].filter(c => !q || q.split(' ').every(w => norm([c.nom, c.adresse, c.email, c.telephone].join(' ')).includes(w)));
     return { nombre: all.length, clients: all.slice(0, 60) };
@@ -433,7 +436,7 @@ const COLLS = {
 };
 const COLL_ENUM = Object.keys(COLLS);
 const SCHEMA_TEXT = `Champs utiles par collection (dates « AAAA-MM-JJ » sauf mention ; écrire seulement les champs à changer) :
-- fiches : name (« M. NOM Prénom »), address, phone, email, price (€ par passage), volume (m³), treatment, filtration, coverage, freqByMonth (12 nombres : passages par semaine de janvier à décembre, 1 = hebdo, 0.5 = toutes les 2 semaines, 0.25 = mensuel, 0 = aucun), prefDays (0 = lundi … 6 = dimanche), duration (min), notes, active (false = fiche archivée).
+- fiches : name (« M. NOM Prénom »), macId (id du client Mac rattaché, posé automatiquement), address, phone, email, price (€ par passage), volume (m³), treatment, filtration, coverage, freqByMonth (12 nombres : passages par semaine de janvier à décembre, 1 = hebdo, 0.5 = toutes les 2 semaines, 0.25 = mensuel, 0 = aucun), prefDays (0 = lundi … 6 = dimanche), duration (min), notes, active (false = fiche archivée).
 - planning : poolId, date, order, done…
 - passages : poolId, date, notes, readings (relevés), products…
 - besoins : poolId, productId, name, qty, unit, status (« todo », « bought », « done »).

@@ -10,6 +10,7 @@ import { parseAppearance } from "src/utils/appearance";
 import { parseDocumentTexts } from "src/utils/documents";
 import { parseTemplates } from "src/utils/messages";
 import { clientEmails } from "src/utils/tournee";
+import { findClientFor } from "src/utils/link";
 import { normClientName } from "src/utils/names";
 
 // État de la dernière copie, affiché dans l'encart Tournée (page Factures)
@@ -184,6 +185,12 @@ export const importRemoteQuotes = async (organizationId: string): Promise<number
         if (clientId) {
           const found = await invoke<any>("get_client", { clientId }).catch(() => null);
           if (!found) clientId = null;
+        }
+        if (!clientId) {
+          // « Nouveau client » sur l'iPhone, mais déjà connu ici : pas de doublon
+          const known = await invoke<any[]>("get_clients", { organizationId });
+          const match = findClientFor(q.client || {}, known || []);
+          if (match.kind === "match") clientId = match.client.id;
         }
         if (!clientId) {
           const created = await invoke<any>("create_client", {

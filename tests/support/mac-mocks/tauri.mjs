@@ -1,15 +1,17 @@
 // Faux `invoke` de Tauri : la base SQLite du Mac en mémoire, avec les mêmes commandes et règles utiles aux tests.
-export const db = { org: null, clients: new Map(), services: new Map(), invoices: new Map(), lines: new Map(), calls: [] };
+export const db = { org: null, clients: new Map(), services: new Map(), invoices: new Map(), lines: new Map(), calls: [], otherOrgs: [] };
 export function resetDb(org) {
   db.org = { id: 'o1', invoiceNumberFormat: 'F-{number}', invoiceNumberCounter: 0, quoteNumberFormat: 'DEV-{year}-{number}', quoteNumberCounter: 0, ...org };
   for (const k of ['clients', 'services', 'invoices', 'lines']) db[k] = new Map();
   db.calls = [];
+  db.otherOrgs = [];
 }
 const withName = inv => ({ ...inv, clientName: (db.clients.get(inv.clientId) || {}).name });
 export async function invoke(cmd, a = {}) {
   db.calls.push(cmd);
   switch (cmd) {
     case 'get_organization': return { ...db.org };
+    case 'get_organizations': return [{ ...db.org }, ...db.otherOrgs];
     case 'get_clients': return [...db.clients.values()].filter(c => c.organizationId === a.organizationId).map(c => ({ ...c }));
     case 'get_client': return db.clients.has(a.clientId) ? { ...db.clients.get(a.clientId) } : null;
     case 'get_client_invoice_count': return [...db.invoices.values()].filter(i => i.clientId === a.clientId).length;

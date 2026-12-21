@@ -16,6 +16,7 @@
 import { describePassages } from "./passages";
 
 export type TourneeClient = {
+  macId?: string; // client du Mac auquel la fiche est rattachée
   ardoiseId: string;
   name: string;
   address: string;
@@ -110,6 +111,7 @@ export const parseTourneeFile = (content: string): TourneeFile => {
   const invoices = (Array.isArray(data.invoices) ? data.invoices : [])
     .map((raw: any): TourneeInvoice | null => {
       const client: TourneeClient = {
+        macId: text(raw?.client?.macId) || undefined,
         ardoiseId: text(raw?.client?.ardoiseId),
         name: text(raw?.client?.name),
         address: text(raw?.client?.address),
@@ -189,6 +191,10 @@ export const clientEmails = (client: any): string[] => {
  * seule fiche correspond : sinon undefined, et l'import propose de créer le client.
  */
 export const matchClient = (client: TourneeClient, clients: any[]): any | undefined => {
+  if (client.macId) {
+    const linked = clients.find((c) => c.id === client.macId);
+    if (linked) return linked;
+  }
   if (client.ardoiseId) {
     const byId = clients.find((c) => c.id === client.ardoiseId);
     if (byId) return byId;

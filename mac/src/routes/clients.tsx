@@ -1,4 +1,4 @@
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useState, useSyncExternalStore, Suspense } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { Button, Col, Input, Space, Table, Typography, Row, Tag, Tooltip } from "antd";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -16,6 +16,8 @@ import toString from "lodash/toString";
 import { clientsAtom, setClientsAtom } from "src/atoms/client";
 import ClientForm from "src/components/clients/form";
 import NormalizeNamesModal from "src/components/clients/normalize-modal";
+import LinkAlert from "src/components/clients/link-alert";
+import { getCloud, subscribeCloud } from "src/utils/cloud";
 import { fullClientName } from "src/utils/names";
 
 const { Title } = Typography;
@@ -29,6 +31,8 @@ const Clients = () => {
   const setClients = useSetAtom(setClientsAtom);
   const [search, setSearch] = useAtom(searchAtom);
   const [normalizeOpen, setNormalizeOpen] = useState(false);
+  const cloud = useSyncExternalStore(subscribeCloud, getCloud);
+  const withPool = new Set((Object.values(cloud.pools) as any[]).filter((p) => p.macId && p.active !== false).map((p) => p.macId));
 
   useEffect(() => {
     if (location.pathname === "/clients") {
@@ -81,6 +85,7 @@ const Clients = () => {
             onClose={() => setNormalizeOpen(false)}
             onDone={() => setClients()}
           />
+          <LinkAlert clients={clients} onDone={() => setClients()} />
           <Table dataSource={search ? searchClients() : clients} pagination={false} rowKey="id">
             <Table.Column
               title={<Trans>Name</Trans>}
@@ -91,6 +96,16 @@ const Clients = () => {
                   {fullClientName(client)}
                 </Link>
               )}
+            />
+            <Table.Column
+              title="Piscine"
+              key="pool"
+              filters={[
+                { text: "Suivis sur l'iPhone", value: true },
+                { text: "Sans fiche piscine", value: false },
+              ]}
+              onFilter={(value, client: any) => withPool.has(client.id) === value}
+              render={(client) => (withPool.has(client.id) ? <Tag color="blue">iPhone</Tag> : null)}
             />
             <Table.Column title={<Trans>Address</Trans>} dataIndex="address" key="address" />
             <Table.Column

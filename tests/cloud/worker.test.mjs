@@ -113,6 +113,14 @@ describe('devis', () => {
     assert.equal(B.state.jwtValid, true, 'le jeton du compte de service est bien signé');
     assert.equal(ok(await tool('lister_prestations')).prestations[0].nom, 'Entretien complet');
   });
+  test('chercher clients : la fiche rattachée n’apparaît pas en double', async () => {
+    const before = ok(await tool('chercher_clients', { recherche: 'martin' })).clients;
+    assert.deepEqual(before.map(x => [x.source, x.id_mac]), [['fiche iPhone', null]]);
+    B.seed('pools/p1', { name: 'M. MARTIN Luc', address: 'Gassin', email: 'martin@exemple.fr', macId: 'c1' });
+    const all = ok(await tool('chercher_clients', {})).clients;
+    assert.deepEqual(all.filter(x => (x.fiches_iphone || []).includes('p1')).map(x => x.id_mac), ['c1']);
+    B.seed('pools/p1', { name: 'M. MARTIN Luc', address: 'Gassin', email: 'martin@exemple.fr' });
+  });
   test('création : numéro, nom normalisé, période sans année, PDF signé', async () => {
     quote = ok(await tool('creer_devis', {
       client: { id_mac: 'c1' }, id_prestation: 's1', prestation: 'Entretien complet', inclus: ['Aspiration du bassin'], prix_par_passage: 70,
