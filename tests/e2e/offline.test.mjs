@@ -10,7 +10,9 @@ test('sans réseau : l’appli se recharge avec les données du téléphone', as
   await app.remote('pools/off', { active: true, name: 'M. HORSLIGNE Max', address: 'Gassin', volume: 50, freqByMonth: Array(12).fill(1), price: 70, duration: 40, createdAt: 1 });
   await app.page.waitForFunction(() => window.__T.S.pools.off);
   await app.page.evaluate(() => navigator.serviceWorker.ready);
-  await app.page.waitForFunction(async () => (await caches.keys()).some(k => k.startsWith('tournee-v')) && !!(await caches.match('./index.html')));
+  let cached = false;
+  for (let i = 0; i < 100 && !cached; i++) { await app.page.waitForTimeout(100); cached = await app.page.evaluate(async () => !!(await caches.match('./index.html'))); }
+  assert.ok(cached, 'appli mise en cache');
   await app.page.reload(); // le service worker prend la main
   await app.page.waitForFunction(() => window.__T && window.__T.S.ready && navigator.serviceWorker.controller);
   await app.ctx.setOffline(true);

@@ -1,4 +1,5 @@
-// Encaissements : rapprochement des virements reçus avec les factures en attente, et relances.
+// Encaissements : chaque payeur est d'abord attribué à une fiche client, à la main ; ses virements suivants
+// sont alors reconnus (ici et dans les notifications de l'iPhone) et rapprochés de ses factures en attente.
 // Rien n'est décidé ici : chaque rapprochement est une proposition, validée à la main.
 import { simplify } from "src/utils/tournee";
 
@@ -13,8 +14,10 @@ export type OpenInvoice = {
   total: number; // centimes
   state: string;
 };
-/** sure : montant et client (ou numéro) ; maybe : montant seul ; differs : client reconnu, montant différent */
-export type Proposal = { credit: Credit; invoices: OpenInvoice[]; level: "sure" | "maybe" | "differs" };
+/** exact : le montant solde une ou plusieurs factures ; differs : client connu, montant différent */
+export type Proposal = { credit: Credit; clientId: string; invoices: OpenInvoice[]; level: "exact" | "differs" };
+/** Règle d'un payeur : tous ces mots figurent dans le virement → ce client (ou `ignore` : pas un client) */
+export type Payer = { id: string; words: string; clientId: string | null; clientName?: string; ignore?: boolean };
 
 export const isOpen = (i: any) => (i.kind || "invoice") === "invoice" && (i.state === "sent" || i.state === "overdue") && Number(i.total) > 0;
 
@@ -40,90 +43,80 @@ const exactSet = (list: OpenInvoice[], amount: number): OpenInvoice[] | null => 
   return best;
 };
 
-export const matchCredits = (credits: Credit[], invoices: OpenInvoice[], used: Set<string>): Proposal[] => {
-  const free = new Map(invoices.filter(isOpen).map((i) => [i.id, i]));
-  const out: Proposal[] = [];
-  const take = (p: Proposal) => {
-    out.push(p);
-    if (p.level !== "differs") p.invoices.forEach((i) => free.delete(i.id));
-  };
-  // Du plus ancien au plus récent : le premier virement solde la première facture
-  const todo = credits.filter((c) => !used.has(c.id)).sort((a, b) => a.date.localeCompare(b.date));
-  // Une facture d'entretien est datée du dernier jour du mois : on tolère un règlement un peu en avance
-  const eligible = (c: Credit) => [...free.values()].filter((i) => new Date(c.date).getTime() >= i.date - 7 * DAY);
-  const about = (c: Credit) => {
-    const text = simplify(`${c.from} ${c.text}`);
-    const words = new Set(text.split(" "));
-    const glued = compact(`${c.from} ${c.text}`);
-    return (i: OpenInvoice) => {
-      const n = compact(i.number);
-      const byNumber = n.length >= 5 && glued.includes(n);
-      return { byNumber, byName: familyOf(i.clientName).some((w) => (w.includes(" ") ? text.includes(w) : words.has(w))) };
-    };
-  };
-
-  const rest: Credit[] = [];
-  for (const c of todo) {
-    const hit = about(c);
-    const list = eligible(c);
-    const numbered = list.filter((i) => hit(i).byNumber);
-    const named = list.filter((i) => hit(i).byName || hit(i).byNumber);
-    let set = numbered.length && numbered.reduce((s, i) => s + i.total, 0) === c.amount ? numbered : null;
-    if (!set) {
-      // Un seul client à la fois : deux homonymes ne sont jamais additionnés
-      const clients = [...new Set(named.map((i) => i.clientId))];
-      const sets = clients.map((id) => exactSet(named.filter((i) => i.clientId === id), c.amount)).filter((x): x is OpenInvoice[] => !!x);
-      if (sets.length === 1) set = sets[0];
-    }
-    if (set) take({ credit: c, invoices: set, level: "sure" });
-    else rest.push(c);
-  }
-  for (const c of rest) {
-    const list = eligible(c);
-    const hit = about(c);
-    const named = list.filter((i) => hit(i).byName || hit(i).byNumber);
-    const same = list.filter((i) => i.total === c.amount);
-    if (named.length) take({ credit: c, invoices: named, level: "differs" });
-    else if (same.length === 1) take({ credit: c, invoices: same, level: "maybe" });
-  }
-  return out.sort((a, b) => b.credit.date.localeCompare(a.credit.date));
+const wordsOf = (s: string) => simplify(s).replace(/@/g, " ").split(" ").filter(Boolean);
+/** Règle qui s'applique à un virement : la plus précise ; aucune si deux clients sont possibles (même règle que cloud/shared.js) */
+export const payerOf = <T extends { words: string; clientId: string | null }>(credit: { from: string; text: string }, rules: T[]): T | null => {
+  const has = new Set(wordsOf(`${credit.from} ${credit.text}`));
+  const hits = rules.map((r) => ({ r, w: wordsOf(r.words) })).filter((x) => x.w.length && x.w.every((w) => has.has(w)));
+  const max = Math.max(0, ...hits.map((x) => x.w.length));
+  const best = hits.filter((x) => x.w.length === max).map((x) => x.r);
+  return best.length && best.every((r) => (r.clientId || null) === (best[0].clientId || null)) ? best[0] : null;
 };
 
-// ---------- Relances ----------
-export type Reminder = { at: string; level: number };
-export type Late = { invoice: OpenInvoice; days: number; sent: Reminder[]; next: 1 | 2 | 3; ready: boolean };
-export const REMINDER_DAYS = [7, 15, 30];
+// Mots des libellés bancaires qui n'identifient personne
+const BANK_WORDS = new Set(
+  "m mr mme mlle ou et monsieur madame vir virement virements sepa inst instantane recu de du des la le les pour par ref reference motif facture fact fac entretien piscine reglement paiement solde merci janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre".split(" "),
+);
+/** Texte proposé pour reconnaître ce payeur : son nom, sinon ce qui reste du libellé */
+export const suggestWords = (credit: Credit): string => {
+  const keep = (s: string) => wordsOf(s).filter((w) => w.length >= 2 && !/\d/.test(w) && !BANK_WORDS.has(w));
+  const from = keep(credit.from);
+  return [...new Set(from.length ? from : keep(credit.text))].slice(0, 4).join(" ");
+};
 
-/** Factures dont l'échéance est passée, avec la prochaine relance à faire */
-export const lateInvoices = (invoices: OpenInvoice[], reminders: Record<string, Reminder[]>, now = Date.now()): Late[] =>
-  invoices
-    .filter(isOpen)
-    .map((invoice) => {
-      const days = Math.floor((now - (invoice.dueDate || invoice.date)) / DAY);
-      const sent = reminders[invoice.id] || [];
-      const next = Math.min(3, sent.length + 1) as 1 | 2 | 3;
-      const last = sent.length ? new Date(sent[sent.length - 1].at).getTime() : 0;
-      // Une étape à la fois, et jamais deux relances la même semaine
-      return { invoice, days, sent, next, ready: days >= REMINDER_DAYS[next - 1] && now - last >= 7 * DAY };
-    })
-    .filter((x) => x.days > 0)
-    .sort((a, b) => b.days - a.days);
+/** Client probable d'un payeur inconnu (nom de famille ou numéro de facture), seulement s'il n'y en a qu'un */
+export const suggestClient = (credit: Credit, clients: any[], invoices: OpenInvoice[]): string | null => {
+  const glued = compact(`${credit.from} ${credit.text}`);
+  const numbered = [...new Set(invoices.filter((i) => compact(i.number).length >= 5 && glued.includes(compact(i.number))).map((i) => i.clientId))];
+  if (numbered.length === 1) return numbered[0];
+  const has = new Set(wordsOf(`${credit.from} ${credit.text}`));
+  const named = clients.filter((c) => familyOf(c.name).some((w) => has.has(w)));
+  return named.length === 1 ? named[0].id : null;
+};
 
-const END = "\n\nSi votre règlement est déjà parti, merci de ne pas tenir compte de ce message.\n\nBonne journée,\n{entreprise}";
-export const REMINDER_TEXTS: Record<1 | 2 | 3, { label: string; subject: string; body: string }> = {
-  1: {
-    label: "Rappel amical",
-    subject: "Rappel : facture {numero} – {entreprise}",
-    body: `Bonjour {civilite} {nom},\n\nSauf erreur de ma part, la facture n° {numero} de {montant}, à régler avant le {echeance}, n'est pas encore soldée. Je vous la remets en pièce jointe, avec les coordonnées bancaires pour le virement.${END}`,
-  },
-  2: {
-    label: "Deuxième relance",
-    subject: "Facture {numero} en attente de règlement – {entreprise}",
-    body: `Bonjour {civilite} {nom},\n\nJe reviens vers vous au sujet de la facture n° {numero} de {montant}, échue le {echeance} et toujours en attente de règlement. Pourriez-vous procéder au virement cette semaine ?\n\nSi quelque chose bloque, appelez-moi : nous trouverons une solution.${END}`,
-  },
-  3: {
-    label: "Relance ferme",
-    subject: "Facture {numero} impayée : règlement sous 8 jours – {entreprise}",
-    body: `Bonjour {civilite} {nom},\n\nMalgré mes précédents messages, la facture n° {numero} de {montant}, échue le {echeance}, reste impayée. Je vous demande de la régler sous 8 jours.\n\nEn cas de désaccord sur la prestation, merci de me répondre par écrit dans le même délai.${END}`,
-  },
+export type Unknown = { words: string; credits: Credit[] };
+/** Virements dont le payeur n'est pas encore attribué, regroupés par payeur, le plus récent d'abord */
+export const unknownPayers = (credits: Credit[], rules: Payer[]): Unknown[] => {
+  const by = new Map<string, Unknown>();
+  [...credits]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .filter((c) => !payerOf(c, rules))
+    .forEach((c) => {
+      const words = suggestWords(c);
+      const key = words || c.id;
+      const u = by.get(key) || { words, credits: [] };
+      u.credits.push(c);
+      by.set(key, u);
+    });
+  return [...by.values()];
+};
+
+/** Virements des payeurs attribués, rapprochés des factures en attente de leur client */
+export const matchCredits = (credits: Credit[], invoices: OpenInvoice[], used: Set<string>, rules: Payer[]): Proposal[] => {
+  const free = new Map(invoices.filter(isOpen).map((i) => [i.id, i]));
+  const out: Proposal[] = [];
+  const rest: { c: Credit; clientId: string }[] = [];
+  // Une facture d'entretien est datée du dernier jour du mois : on tolère un règlement un peu en avance
+  const eligible = (c: Credit, clientId: string) =>
+    [...free.values()].filter((i) => i.clientId === clientId && new Date(c.date).getTime() >= i.date - 7 * DAY);
+  // Du plus ancien au plus récent : le premier virement solde la première facture
+  for (const c of credits.filter((x) => !used.has(x.id)).sort((a, b) => a.date.localeCompare(b.date))) {
+    const clientId = payerOf(c, rules)?.clientId;
+    if (!clientId) continue;
+    const list = eligible(c, clientId);
+    const glued = compact(`${c.from} ${c.text}`);
+    const numbered = list.filter((i) => compact(i.number).length >= 5 && glued.includes(compact(i.number)));
+    const set = numbered.length && numbered.reduce((s, i) => s + i.total, 0) === c.amount ? numbered : exactSet(list, c.amount);
+    if (!set) {
+      rest.push({ c, clientId });
+      continue;
+    }
+    out.push({ credit: c, clientId, invoices: set, level: "exact" });
+    set.forEach((i) => free.delete(i.id));
+  }
+  for (const { c, clientId } of rest) {
+    const list = eligible(c, clientId);
+    if (list.length) out.push({ credit: c, clientId, invoices: list, level: "differs" });
+  }
+  return out.sort((a, b) => b.credit.date.localeCompare(a.credit.date));
 };

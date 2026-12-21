@@ -50,3 +50,13 @@ export function normClientName(rawName, rawCiv) {
   const name = [fam.map(w => w.toLocaleUpperCase('fr-FR')).join(' '), first.map(capWord).join(' ')].filter(Boolean).join(' ');
   return { civility, name, full: [civility, name].filter(Boolean).join(' '), ambiguous, org: false };
 }
+
+// Payeurs attribués à une fiche client (Tournée Mac › Encaissements), même règle que mac/src/utils/bank.ts.
+// Une règle s'applique si tous ses mots figurent dans le virement ; la plus précise l'emporte.
+const plainWords = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+export function payerOf(credit, rules) {
+  const has = new Set(plainWords(`${credit.from || ''} ${credit.text || ''}`));
+  const hits = rules.map(r => ({ r, w: plainWords(r.words) })).filter(x => x.w.length && x.w.every(w => has.has(w)));
+  const max = Math.max(0, ...hits.map(x => x.w.length)), best = hits.filter(x => x.w.length === max).map(x => x.r);
+  return best.length && best.every(r => (r.clientId || null) === (best[0].clientId || null)) ? best[0] : null;
+}

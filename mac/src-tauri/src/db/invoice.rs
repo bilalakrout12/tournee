@@ -47,6 +47,9 @@ pub struct Invoice {
     #[serde(rename = "sourceQuoteId")]
     #[sqlx(rename = "sourceQuoteId")]
     pub source_quote_id: Option<String>,
+    #[serde(rename = "paidAt")]
+    #[sqlx(rename = "paidAt")]
+    pub paid_at: Option<i64>, // date du paiement (ms), seulement à l'état « payée »
     // Only for joined queries
     #[serde(rename = "clientName")]
     #[sqlx(rename = "clientName")]
@@ -346,16 +349,21 @@ impl Database {
         &self,
         invoice_id: &str,
         state: &str,
+        paid_at: Option<i64>,
     ) -> Result<Invoice, sqlx::Error> {
-        // Update only the state field
+        // Payée : date donnée, sinon celle déjà connue, sinon maintenant. Autre état : plus de date.
         sqlx::query(
             r#"
             UPDATE invoices
-            SET state = ?
-            WHERE id = ?
+            SET state = ?1,
+                paidAt = CASE WHEN ?1 = 'paid'
+                    THEN COALESCE(?2, paidAt, CAST(strftime('%s', 'now') AS INTEGER) * 1000)
+                    ELSE NULL END
+            WHERE id = ?3
             "#,
         )
         .bind(state)
+        .bind(paid_at)
         .bind(invoice_id)
         .execute(&self.pool)
         .await?;
@@ -415,4 +423,33 @@ async fn insert_line_item(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::db::Database;
+
+    /// Vraie base, avec toutes les migrations
+    #[tokio::test]
+    async fn payment_date_follows_state() {
+        let file = std::env::temp_dir().join(format!("tournee-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let db = Database::new(&format!("sqlite:{}", file.display())).await.unwrap();
+        for sql in [
+            "INSERT INTO organizations (id, name) VALUES ('o', 'Org')",
+            "INSERT INTO clients (id, organizationId, name) VALUES ('c', 'o', 'Client')",
+            "INSERT INTO invoices (id, organizationId, number, state, clientId, date, currency, total, taxTotal, subTotal) VALUES ('i', 'o', '1', 'sent', 'c', 1, 'EUR', 100, 0, 100)",
+        ] {
+            sqlx::query(sql).execute(&db.pool).await.unwrap();
+        }
+        let paid = db.update_invoice_state("i", "paid", Some(5)).await.unwrap();
+        assert_eq!((paid.state.as_str(), paid.paid_at), ("paid", Some(5)));
+        // Sans date : celle déjà connue est gardée
+        assert_eq!(db.update_invoice_state("i", "paid", None).await.unwrap().paid_at, Some(5));
+        assert_eq!(db.update_invoice_state("i", "sent", None).await.unwrap().paid_at, None);
+        // Nouveau paiement sans date : maintenant
+        assert!(db.update_invoice_state("i", "paid", None).await.unwrap().paid_at.unwrap() > 1_700_000_000_000);
+        drop(db);
+        let _ = std::fs::remove_file(&file);
+    }
 }

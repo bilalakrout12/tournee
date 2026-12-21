@@ -401,7 +401,7 @@ export const bankConnect = (bank: string) => bankCall<{ url: string }>({ action:
 export const bankCredits = (since?: string) =>
   bankCall<{ credits: { id: string; date: string; amount: number; from: string; text: string }[] }>({ action: "credits", since }).then((r) => r.credits);
 export const bankDisconnect = () => bankCall({ action: "disconnect" });
-/** Lecture ponctuelle d'une collection du compte (virements déjà traités, relances envoyées) */
+/** Lecture ponctuelle d'une collection du compte (virements déjà traités, payeurs attribués) */
 export const fetchDocs = async (col: string): Promise<Record<string, any>> => {
   if (!currentUid) throw new Error("Connecte-toi à Tournée d'abord (encart Tournée, page Factures).");
   const snap = await getDocs(collection(db, "users", currentUid, col));
@@ -414,6 +414,7 @@ export const putCloudDoc = async (col: string, id: string, data: Record<string, 
   if (!currentUid) throw new Error("Non connecté à Tournée");
   await setDoc(userDoc(col, id), clean(data));
 };
+export const deleteCloudDoc = (col: string, id: string) => deleteDoc(userDoc(col, id));
 /** Fusionne des champs dans un document existant */
 export const mergeCloudDoc = async (col: string, id: string, data: Record<string, unknown>) => {
   if (!currentUid) throw new Error("Non connecté à Tournée");

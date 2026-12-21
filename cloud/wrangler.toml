@@ -13,3 +13,8 @@ SMTP_FROM = "contact@aquaprestigesttropez.com"
 SMTP_NAME = "Aqua Prestige Saint-Tropez"
 # Copie de chaque envoi : un filtre Gmail la range directement dans « Envoyés » (pas dans la boîte de réception)
 SMTP_BCC = "aquaprestige83+envoyes@gmail.com"
+
+# Lecture automatique des virements reçus, en heure UTC : 8 h, 12 h, 16 h et 20 h en hiver, une heure de plus en été.
+# Les banques n'acceptent qu'environ 4 lectures par jour quand l'utilisateur n'est pas devant l'écran.
+[triggers]
+crons = ["0 7,11,15,19 * * *"]

@@ -1,7 +1,8 @@
 import { connect } from 'cloudflare:sockets';
 import { MONTHS_FR, monthIdx, makePeriod, quotePeriod, normClientName } from './shared.js';
 import { gmailHtml, gmailText } from './signature.js';
-import { bankReady, bankStatus, disconnect, finishAuth, listBanks, listCredits, startAuth } from './bank.js';
+import { bankReady, bankStatus, checkPayments, disconnect, finishAuth, listBanks, listCredits, startAuth } from './bank.js';
+import { notify, publicKey, subscribe, unsubscribe } from './push.js';
 // Tournée — connecteur pour Claude (serveur MCP sur Cloudflare Workers)
 // Permet de créer un devis en une phrase, Mac éteint : lit les réglages copiés par Tournée Mac
 // (users/<uid>/mac/*), crée le devis dans users/<uid>/quotes (repris ensuite par le Mac, même
@@ -445,7 +446,7 @@ const SCHEMA_TEXT = `Champs utiles par collection (dates « AAAA-MM-JJ » sauf m
 - lignes : poolId, month (« AAAA-MM »), date, kind (« passage », « produit », « intervention », « autre »), label, qty, unit, unitPrice (€), source.
 - devis_tournee : voir creer_devis ; champs archived, acceptedAt, sentAt.
 - clients : name (« NOM Prénom »), civility (« M. », « Mme », « M. et Mme »), address, emails [..], phone, website, registrationNumber, vatin, code.
-- factures_devis : kind (« invoice » / « quote »), clientId (id d’un client de « clients »), date et dueDate (millisecondes), state (draft, sent, paid, overdue, void, accepted, declined), subject, customerNotes, lineItems [{ description, quantity, unitPrice (centimes), unit }]. Le numéro est attribué par le Mac. Une facture émise (état ≠ draft) ne change plus de contenu : seul son état peut changer (ex. paid) ; sinon, faire un avoir.
+- factures_devis : kind (« invoice » / « quote »), clientId (id d’un client de « clients »), date et dueDate (millisecondes), state (draft, sent, paid, overdue, void, accepted, declined), paidAt (date du paiement en millisecondes, avec state « paid »), subject, customerNotes, lineItems [{ description, quantity, unitPrice (centimes), unit }]. Le numéro est attribué par le Mac. Une facture émise (état ≠ draft) ne change plus de contenu : seul son état peut changer (ex. paid) ; sinon, faire un avoir.
 - prestations : name, description (1re ligne = titre, puis ce qui est inclus), unit, unitPrice (centimes).
 Les modifications des collections du Mac sont appliquées par Tournée Mac à sa prochaine ouverture (champ syncError en cas de refus).`;
 
@@ -745,7 +746,27 @@ async function sendApi(req, env) {
   catch (e) { return json({ error: 'send_failed', message: String(e.message || e) }, 502, h); }
 }
 
+// ---------- Notifications iPhone (voir push.js) ----------
+async function pushApi(req, env) {
+  const h = cors(req);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+  if (req.method !== 'POST') return new Response('POST attendu', { status: 405, headers: h });
+  const uid = await appUser(env, (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+  if (!uid || uid !== env.USER_UID) return json({ error: 'unauthorized', message: 'Réservé au compte de l’entreprise.' }, 401, h);
+  let b = {}; try { b = await req.json(); } catch { }
+  const fs = fsApi(env);
+  try {
+    if (b.action === 'key') return json({ key: await publicKey(fs) }, 200, h);
+    if (b.action === 'subscribe') { await subscribe(env, fs, b.subscription); return json({ ok: true }, 200, h); }
+    if (b.action === 'unsubscribe') { await unsubscribe(fs, b.endpoint); return json({ ok: true }, 200, h); }
+    if (b.action === 'test') return json({ sent: await notify(env, fs, { title: '210,00 € reçus', body: 'Test : voilà à quoi ressemblera un paiement client.', tag: 'test' }) }, 200, h);
+    return json({ error: 'bad_action', message: 'Action inconnue.' }, 400, h);
+  } catch (e) { return json({ error: 'push', message: String(e.message || e) }, 502, h); }
+}
+
 // ---------- Banque (lecture seule, voir bank.js) ----------
+/** Adresse et navigateur de l'utilisateur présent, transmis à la banque (DSP2) */
+const psuOf = req => { const ip = req.headers.get('cf-connecting-ip'), ua = req.headers.get('user-agent'); return ip && ua ? { 'psu-ip-address': ip, 'psu-user-agent': ua } : undefined; };
 async function bankApi(req, env, origin) {
   const h = cors(req);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
@@ -759,7 +780,7 @@ async function bankApi(req, env, origin) {
     if (!bankReady(env)) return json({ error: 'not_configured', message: 'Liaison bancaire pas encore activée sur le serveur.' }, 501, h);
     if (b.action === 'banks') return json({ banks: await listBanks(env) }, 200, h);
     if (b.action === 'connect') return json({ url: await startAuth(env, { bank: b.bank, redirect: origin + '/bank/callback', state: await sign(env, { k: 'bank', u: uid, exp: nowS() + 1800 }) }) }, 200, h);
-    if (b.action === 'credits') return json({ credits: await listCredits(env, fs, b.since) }, 200, h);
+    if (b.action === 'credits') return json({ credits: await listCredits(env, fs, b.since, psuOf(req)) }, 200, h);
     if (b.action === 'disconnect') { await disconnect(env, fs); return json({ ok: true }, 200, h); }
     return json({ error: 'bad_action', message: 'Action inconnue.' }, 400, h);
   } catch (e) { return json({ error: e.code || 'bank', message: String(e.message || e) }, 502, h); }
@@ -860,12 +881,14 @@ async function oauth(req, env, url) {
 }
 
 export default {
+  /** Lecture automatique du compte (voir [triggers] dans wrangler.toml) */
+  async scheduled(_event, env, ctx) { ctx.waitUntil(checkPayments(env, fsApi(env)).then(r => console.log('Banque', JSON.stringify(r)), e => console.log('Banque', String(e && e.message || e)))); },
   async fetch(req, env0) {
     // Jeton nettoyé : un copier-coller peut ajouter un retour à la ligne ou des espaces
     const env = { ...env0, MCP_TOKEN: String(env0.MCP_TOKEN || '').trim() };
     const url = new URL(req.url), origin = url.origin;
     if (!env.MCP_TOKEN || env.MCP_TOKEN.length < 24 || !env.FIREBASE_SA || !env.USER_UID) return new Response('Connecteur Tournée : configuration incomplète (MCP_TOKEN, FIREBASE_SA, USER_UID).', { status: 500 });
-    if (req.method === 'OPTIONS' && url.pathname !== '/route' && url.pathname !== '/send' && url.pathname !== '/bank') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
+    if (req.method === 'OPTIONS' && url.pathname !== '/route' && url.pathname !== '/send' && url.pathname !== '/bank' && url.pathname !== '/push') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'pdf' && parts[1] && req.method === 'GET') {
       const id = decodeURIComponent(parts[1]);
@@ -881,6 +904,7 @@ export default {
     }
     if (url.pathname === '/route') return routeApi(req, env);
     if (url.pathname === '/send') return sendApi(req, env);
+    if (url.pathname === '/push') return pushApi(req, env);
     if (url.pathname === '/bank') return bankApi(req, env, origin);
     if (url.pathname === '/bank/callback' && req.method === 'GET') return bankCallback(url, env);
     const o = await oauth(req, env, url);

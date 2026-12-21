@@ -1184,7 +1184,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.24.0';
+const APP_VERSION = '1.25.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -1965,7 +1965,7 @@ function render() {
   view.innerHTML = banner + fn();
   if (UI.tab === 'planning') $('#tabname').textContent = monthTitle(UI.day);
   hydrate(view);
-  Tour.maybe();
+  Tour.maybe(); Notifs.refresh();
 }
 $('#view').addEventListener('focusout', () => { if (dirty) setTimeout(schedule, 0); });
 $('#view').addEventListener('change', e => { if (e.target.name === 'theme-pick') applyTheme(e.target.value); });
@@ -4338,6 +4338,62 @@ async function exportCsv() {
 
 /* ========== RÉGLAGES ========== */
 const LIFE_LABEL = { sable: 'Sable', verre: 'Verre filtrant', cellule: 'Cellule électrolyseur', cartouche: 'Cartouche', sonde: 'Sonde pH / redox' };
+/* ---------- Notifications : paiements reçus (serveur Tournée, propriétaire seulement) ---------- */
+const Notifs = (() => {
+  const API = 'https://tournee-connecteur.bilalakrout12.workers.dev/push', K = 'tournee-push', DAY = 864e5;
+  let tried = false;
+  const saved = () => { try { return JSON.parse(localStorage.getItem(K)) || null; } catch { return null; } };
+  const save = v => { try { v ? localStorage.setItem(K, JSON.stringify(v)) : localStorage.removeItem(K); } catch { } };
+  const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const on = () => !!saved() && supported() && Notification.permission === 'granted';
+  async function call(body) {
+    const tok = await Cloud.idToken(); if (!tok) throw new Error('Connecte-toi au compte Tournée.');
+    let r;
+    try { r = await fetch(API, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+    catch { throw new Error('Pas de réseau : réessaie plus tard.'); }
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.message || 'Erreur du serveur (' + r.status + ')');
+    return out;
+  }
+  const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+  async function register() {
+    const reg = await navigator.serviceWorker.ready, { key } = await call({ action: 'key' });
+    let sub = await reg.pushManager.getSubscription();
+    // Clé du serveur changée : l'ancien abonnement ne marcherait plus
+    if (sub && sub.options && sub.options.applicationServerKey && b64u(sub.options.applicationServerKey) !== key) { await sub.unsubscribe(); sub = null; }
+    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) });
+    await call({ action: 'subscribe', subscription: { endpoint: sub.endpoint, p256dh: b64u(sub.getKey('p256dh')), auth: b64u(sub.getKey('auth')) } });
+    save({ endpoint: sub.endpoint, at: Date.now() });
+  }
+  return {
+    html() {
+      const body = !supported() ? '<p class="hint">Pour les activer, ouvre Tournée depuis son icône sur l’écran d’accueil (iOS 16.4 ou plus récent).</p>'
+        : Notification.permission === 'denied' ? '<p class="hint">Notifications refusées : autorise-les dans Réglages de l’iPhone › Notifications › Tournée, puis reviens ici.</p>'
+          : on() ? '<p class="hint">Activées sur cet iPhone. Le compte est relu 4 fois par jour : une notification par paiement reçu.</p><div class="row-actions"><button class="btn sm" data-action="push-test">Envoyer un test</button><button class="btn sm ghost" data-action="push-off">Désactiver</button></div>'
+            : '<p class="hint">Une notification sur l’écran verrouillé quand un paiement arrive sur ton compte bancaire (relié dans Tournée Mac › Encaissements).</p><div class="row-actions"><button class="btn sm primary" data-action="push-on">Activer</button></div>';
+      return `<section class="card" id="push-card"><h2>Paiements reçus</h2>${body}</section>`;
+    },
+    async enable() {
+      // La demande d’autorisation doit suivre directement le toucher (règle d’iOS)
+      if (await Notification.requestPermission() !== 'granted') { render(); toast('Notifications refusées.', true); return; }
+      try { await register(); toast('Notifications activées'); } catch (e) { toast(e.message, true); }
+      render();
+    },
+    async disable() {
+      const s = saved();
+      try {
+        if (s) await call({ action: 'unsubscribe', endpoint: s.endpoint });
+        const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) await sub.unsubscribe();
+        save(null); toast('Notifications désactivées');
+      } catch (e) { toast(e.message, true); }
+      render();
+    },
+    async test() { try { const r = await call({ action: 'test' }); toast(r.sent ? 'Test envoyé' : 'Aucun appareil joint : désactive puis réactive.', !r.sent); } catch (e) { toast(e.message, true); } },
+    /** iOS peut renouveler l’abonnement : on le confirme au serveur une fois par jour */
+    refresh() { const s = saved(); if (tried) return; if (on() && navigator.onLine && Access.isOwner() && Date.now() - s.at > DAY) { tried = true; register().catch(() => { }); } }
+  };
+})();
 function viewSettings() {
   const st = settings(), th = st.th;
   const fact = (k, v) => `<div><dt>${k}</dt><dd>${v || '<span class="muted">–</span>'}</dd></div>`;
@@ -4350,6 +4406,7 @@ function viewSettings() {
     <div class="seg seg3" role="radiogroup" aria-label="Apparence">${[['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<label><input type="radio" name="theme-pick" value="${v}" ${themeNow === v ? 'checked' : ''}> ${l}</label>`).join('')}</div>
     <p class="hint">Automatique suit l’iPhone : clair le jour, sombre le soir si l’apparence automatique est activée dans Réglages › Luminosité et affichage. La barre d’état (heure, batterie) suit toujours l’iPhone : en Clair ou Sombre forcé, elle peut ne pas être assortie.</p>
   </section>
+  ${Access.isOwner() ? Notifs.html() : ''}
   ${Access.isOwner() ? Invites.html() : ''}
   <section class="card"><div class="card-head"><h2>Noms des clients</h2><button class="btn sm" data-action="names-fix">Uniformiser</button></div><p class="hint">Toutes les fiches au même format : civilité, NOM en capitales, Prénom (ex. M. DUPONT Jean). Aperçu avant enregistrement.</p></section>
   <section class="card"><h2>Prise en main</h2>
@@ -4571,6 +4628,7 @@ const ACTIONS = {
   'pause-edit': b => openPauseEdit(b.dataset.id),
   stop: b => openStop(b.dataset.id),
   pool: b => { UI.poolId = b.dataset.id; render(); window.scrollTo(0, 0); },
+  'push-on': () => Notifs.enable(), 'push-off': () => Notifs.disable(), 'push-test': () => Notifs.test(),
   'new-pool': () => openPoolForm(null),
   'edit-pool': b => openPoolForm(b.dataset.id),
   tour: () => Tour.open({ replay: true }),

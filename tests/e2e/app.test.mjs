@@ -400,6 +400,32 @@ describe('une seule liste de clients', () => {
   });
 });
 
+describe('notifications de paiement', () => {
+  test('activer, tester, désactiver depuis Réglages', async () => {
+    const calls = [];
+    const app = await openApp({ routes: { 'https://tournee-connecteur.bilalakrout12.workers.dev/push': async route => { const b = JSON.parse(route.request().postData()); calls.push(b); await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(b.action === 'key' ? { key: 'BA' + 'A'.repeat(85) } : { ok: true, sent: 1 }) }); } } });
+    await app.page.evaluate(() => {
+      let sub = null; const buf = n => new Uint8Array(n).buffer;
+      const pushManager = { getSubscription: async () => sub, subscribe: async o => (sub = { endpoint: 'https://web.push.apple.com/abc', options: o, getKey: k => buf(k === 'auth' ? 16 : 65), unsubscribe: async () => { sub = null; } }) };
+      Object.defineProperty(navigator.serviceWorker, 'ready', { value: Promise.resolve({ pushManager }) });
+      let perm = 'default';
+      Object.defineProperty(Notification, 'permission', { get: () => perm });
+      Notification.requestPermission = async () => (perm = 'granted');
+    });
+    await app.page.evaluate(() => { window.__T.UI.tab = 'reglages'; window.__T.render(); });
+    await app.page.click('[data-action=push-on]');
+    await app.page.click('[data-action=push-test]');
+    await app.page.waitForFunction(() => /Test envoyé/.test(document.body.innerText));
+    assert.deepEqual(calls.map(c => c.action), ['key', 'subscribe', 'test']);
+    assert.equal(Buffer.from(calls[1].subscription.p256dh, 'base64url').length, 65);
+    await app.page.click('[data-action=push-off]');
+    await app.page.waitForSelector('[data-action=push-on]');
+    assert.equal(calls.at(-1).endpoint, 'https://web.push.apple.com/abc');
+    noErrors(app);
+    await app.close();
+  });
+});
+
 describe('modes de facturation', () => {
   test('comptant : cumul tous mois, rappel au passage, Encaissé ; trimestriel groupé ; réglage sur la fiche', async () => {
     const app = await openApp();

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Card, Col, Row, Select, Space, Statistic, Table, Tag, Typography, theme } from "antd";
 import { ArrowUpOutlined, ArrowDownOutlined } from "@ant-design/icons";
 import { useAtomValue } from "jotai";
+import { Link } from "react-router";
 import { useLingui } from "@lingui/react";
 import { invoke } from "@tauri-apps/api/core";
 import dayjs from "dayjs";
@@ -9,6 +10,7 @@ import dayjs from "dayjs";
 import { organizationAtom, organizationIdAtom } from "src/atoms/organization";
 import { centsToUnits } from "src/utils/currency";
 import { getFormattedNumber } from "src/utils/currencies";
+import { addBilled, byMonth, emptyBucket, sumBuckets, yearsOf, type Bucket, type Doc } from "src/utils/revenue";
 
 const { Title, Text } = Typography;
 
@@ -26,47 +28,6 @@ const MONTHS = [
   "Novembre",
   "Décembre",
 ];
-
-type Doc = {
-  id: string;
-  date: number;
-  total: number; // en euros
-  state: string;
-  clientId: string;
-  clientName: string;
-};
-
-type Bucket = { count: number; billed: number; paid: number };
-
-const emptyBucket = (): Bucket => ({ count: 0, billed: 0, paid: 0 });
-
-// Les montants sont additionnés en centimes pour éviter les erreurs d'arrondi
-const addTo = (bucket: Bucket, doc: Doc) => {
-  bucket.count += 1;
-  bucket.billed = (Math.round(bucket.billed * 100) + Math.round(doc.total * 100)) / 100;
-  if (doc.state === "paid") {
-    bucket.paid = (Math.round(bucket.paid * 100) + Math.round(doc.total * 100)) / 100;
-  }
-};
-
-const byMonth = (docs: Doc[], year: number) => {
-  const months = Array.from({ length: 12 }, emptyBucket);
-  docs.forEach((doc) => {
-    const date = dayjs(doc.date);
-    if (date.year() === year) addTo(months[date.month()], doc);
-  });
-  return months;
-};
-
-const sumBuckets = (buckets: Bucket[]) =>
-  buckets.reduce(
-    (total, bucket) => ({
-      count: total.count + bucket.count,
-      billed: (Math.round(total.billed * 100) + Math.round(bucket.billed * 100)) / 100,
-      paid: (Math.round(total.paid * 100) + Math.round(bucket.paid * 100)) / 100,
-    }),
-    emptyBucket(),
-  );
 
 const variation = (current: number, previous: number) =>
   previous > 0 ? ((current - previous) / previous) * 100 : null;
@@ -91,6 +52,7 @@ const Revenue = () => {
             .map((row) => ({
               id: row.id,
               date: Number(row.date),
+              paidAt: row.paidAt ? Number(row.paidAt) : null,
               total: centsToUnits(row.total || 0),
               state: row.state,
               clientId: row.clientId,
@@ -106,7 +68,7 @@ const Revenue = () => {
     getFormattedNumber(amount, organization?.currency || "EUR", i18n.locale, organization);
 
   const years = useMemo(() => {
-    const found = new Set(docs.map((doc) => dayjs(doc.date).year()));
+    const found = yearsOf(docs);
     found.add(dayjs().year());
     return Array.from(found).sort((a, b) => b - a);
   }, [docs]);
@@ -121,7 +83,8 @@ const Revenue = () => {
   const previousSamePeriod = sumBuckets(previousMonths.slice(0, monthsElapsed));
   const currentSamePeriod = sumBuckets(months.slice(0, monthsElapsed));
   const yearVariation = variation(currentSamePeriod.billed, previousSamePeriod.billed);
-  const outstanding = Math.max(0, (Math.round(yearTotal.billed * 100) - Math.round(yearTotal.paid * 100)) / 100);
+  const outstanding = yearTotal.due;
+  const undated = docs.filter((doc) => doc.state === "paid" && !doc.paidAt && dayjs(doc.date).year() === year).length;
   const average = yearTotal.count > 0 ? yearTotal.billed / yearTotal.count : 0;
   const maxMonth = Math.max(1, ...months.map((m) => m.billed), ...previousMonths.map((m) => m.billed));
 
@@ -161,7 +124,7 @@ const Revenue = () => {
           name: doc.clientName,
           ...emptyBucket(),
         };
-        addTo(clients[doc.clientId], doc);
+        addBilled(clients[doc.clientId], doc);
       });
     return Object.values(clients)
       .sort((a, b) => b.billed - a.billed)
@@ -215,9 +178,9 @@ const Revenue = () => {
         </Col>
         <Col xs={12} lg={6}>
           <Card loading={loading}>
-            <Statistic title="Encaissé" value={money(yearTotal.paid)} />
+            <Statistic title={`Encaissé en ${year}`} value={money(yearTotal.paid)} />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              Factures à l'état « Payée »
+              À la date du paiement
             </Text>
           </Card>
         </Col>
@@ -229,7 +192,7 @@ const Revenue = () => {
               valueStyle={{ color: outstanding > 0 ? token.colorWarning : undefined }}
             />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              Factures non payées
+              Factures {year} non payées
             </Text>
           </Card>
         </Col>
@@ -250,6 +213,20 @@ const Revenue = () => {
           style={{ marginBottom: 16 }}
           message="Aucune facture n'est marquée « Payée » cette année"
           description="Pour suivre ce qui est encaissé, clique sur l'état d'une facture dans la liste et choisis « Payée » quand le client a réglé."
+        />
+      )}
+
+      {undated > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`${undated} facture${undated > 1 ? "s payées" : " payée"} sans date de paiement`}
+          description={
+            <>
+              Elles sont comptées au mois de la facture, ce qui peut fausser l'encaissé du mois. Renseigne les dates dans <Link to="/payments">Encaissements</Link>.
+            </>
+          }
         />
       )}
 
@@ -361,8 +338,7 @@ const Revenue = () => {
                 key="outstanding"
                 align="right"
                 render={(row: any) => {
-                  const rest = Math.max(0, (Math.round(row.billed * 100) - Math.round(row.paid * 100)) / 100);
-                  return rest > 0 ? <Text type="warning">{money(rest)}</Text> : money(0);
+                  return row.due > 0 ? <Text type="warning">{money(row.due)}</Text> : money(0);
                 }}
               />
               <Table.Column
@@ -405,9 +381,9 @@ const Revenue = () => {
             </Table>
           </Card>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            Calculé à la date de chaque facture, hors factures annulées. Le chiffre d'affaires à
-            déclarer à l'URSSAF (micro-entreprise) est celui encaissé : pense à passer tes factures
-            en « Payée ».
+            « Facturé » et « À encaisser » suivent la date de la facture ; « Encaissé » suit la date du
+            paiement. C'est la colonne « Encaissé » qui sert à la déclaration URSSAF (micro-entreprise).
+            Factures annulées exclues ; les clients au comptant, sans facture, ne sont pas comptés ici.
           </Text>
         </Col>
       </Row>

@@ -30,11 +30,11 @@ export async function startBackend() {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
   const docs = new Map(); // chemin relatif à users/<uid>/ → champs Firestore
-  const state = { jwtValid: null, smtp: [], tomtom: 0, bank: { jwt: null, auth: null, closed: [], fail: null, pages: [] } };
+  const state = { push: [], jwtValid: null, smtp: [], tomtom: 0, bank: { jwt: null, auth: null, closed: [], fail: null, pages: [] } };
   const pref = `/v1/projects/${PROJECT}/databases/(default)/documents/users/${UID}/`;
 
   const srv = http.createServer(async (req, res) => {
-    let body = ''; for await (const c of req) body += c;
+    const raw = []; for await (const c of req) raw.push(c); const body = Buffer.concat(raw).toString();
     const u = new URL(req.url, 'http://x');
     const send = (code, obj) => { res.statusCode = code; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(obj)); };
     if (u.pathname === '/token') {
@@ -53,6 +53,10 @@ export async function startBackend() {
       const t = JSON.parse(body).idToken;
       return send(200, t === 'id-owner' ? { users: [{ localId: UID }] } : t === 'id-member' ? { users: [{ localId: 'member-uid' }] } : t === 'id-stranger' ? { users: [{ localId: 'stranger' }] } : {});
     }
+    if (u.pathname.startsWith('/push/')) { // service de notifications (Apple, Google…)
+      state.push.push({ path: u.pathname, headers: req.headers, body: Buffer.concat(raw) });
+      res.statusCode = u.pathname === '/push/gone' ? 410 : 201; return res.end();
+    }
     if (u.pathname.startsWith('/eb/')) { // Enable Banking
       const [h, c, s] = (req.headers.authorization || '').replace('Bearer ', '').split('.');
       const v = createVerify('RSA-SHA256'); v.update(`${h}.${c}`);
@@ -61,11 +65,11 @@ export async function startBackend() {
       if (!okSig) return send(401, { error: 'UNAUTHORIZED' });
       if (state.bank.fail) return send(state.bank.fail[0], { error: state.bank.fail[1], message: state.bank.fail[1] });
       const p = u.pathname.slice(3);
-      if (p === '/aspsps') return send(200, { aspsps: [{ name: 'Caisse d\'Epargne Côte d\'Azur', maximum_consent_validity: 15552000 }, { name: 'BNP Paribas' }] });
+      if (p === '/aspsps') return send(200, { aspsps: [{ name: 'Caisse d\'Epargne Côte d\'Azur', maximum_consent_validity: 15552000, required_psu_headers: ['Psu-Ip-Address'] }, { name: 'BNP Paribas' }] });
       if (p === '/auth') { state.bank.auth = JSON.parse(body); return send(200, { url: 'https://banque.example/auth' }); }
       if (p === '/sessions') return JSON.parse(body).code === 'bon' ? send(200, { session_id: 's' + (state.bank.n = (state.bank.n || 0) + 1), aspsp: { name: 'Caisse d\'Epargne Côte d\'Azur' }, access: { valid_until: new Date(Date.now() + 864e7).toISOString() }, accounts: [{ uid: 'acc1', name: 'Compte courant', account_id: { iban: 'FR7612345678901234567890185' }, currency: 'EUR' }] }) : send(400, { error: 'WRONG_CODE', message: 'code refusé' });
       if (p.startsWith('/sessions/') && req.method === 'DELETE') { state.bank.closed.push(p.slice(10)); return send(200, { message: 'OK' }); }
-      if (p === '/accounts/acc1/transactions') { const i = +(u.searchParams.get('continuation_key') || 0); state.bank.from = u.searchParams.get('date_from'); return send(200, { transactions: state.bank.pages[i] || [], continuation_key: i + 1 < state.bank.pages.length ? String(i + 1) : null }); }
+      if (p === '/accounts/acc1/transactions') { const i = +(u.searchParams.get('continuation_key') || 0); state.bank.from = u.searchParams.get('date_from'); state.bank.psu = req.headers['psu-ip-address']; return send(200, { transactions: state.bank.pages[i] || [], continuation_key: i + 1 < state.bank.pages.length ? String(i + 1) : null }); }
       return send(404, { error: 'NOT_FOUND' });
     }
     if (u.pathname.startsWith('/routing/')) {
@@ -130,7 +134,7 @@ export async function startBackend() {
     FIRESTORE_URL: base + '/v1', IDT_URL: base, TOMTOM_URL: base, TOMTOM_KEY: 'tt',
     FIREBASE_SA: JSON.stringify({ client_email: 'sa@test', private_key: pem, token_uri: base + '/token' }),
     SMTP_HOST: '127.0.0.1', SMTP_USER: 'smtp-user', SMTP_PASS, SMTP_FROM: 'contact@exemple.fr', SMTP_NAME: 'Aqua Test', SMTP_BCC: 'copie@exemple.fr',
-    EB_URL: base + '/eb', EB_APP_ID: 'app-1', EB_KEY: pem,
+    EB_URL: base + '/eb', EB_APP_ID: 'app-1', EB_KEY: pem, PUSH_TEST_ORIGIN: base,
   };
   return {
     env, state, docs,

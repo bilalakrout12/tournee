@@ -10,7 +10,7 @@ const BROWSER = ['window', 'document', 'navigator', 'localStorage', 'sessionStor
   'matchMedia', 'getComputedStyle', 'Event', 'CustomEvent', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'performance',
   'AbortController', 'caches', 'self', 'HTMLElement', 'Node', 'DOMParser', 'OffscreenCanvas', 'createImageBitmap', 'ImageData', 'Headers',
   'Request', 'Response', 'CompressionStream', 'DecompressionStream', 'escape', 'unescape', 'globalThis', 'screen', 'innerWidth', 'innerHeight',
-  'devicePixelRatio', 'scrollTo', 'addEventListener', 'DataView', 'alert', 'confirm', 'prompt', 'clients', 'firebase', 'L'];
+  'devicePixelRatio', 'scrollTo', 'addEventListener', 'DataView', 'alert', 'confirm', 'prompt', 'clients', 'firebase', 'L', 'Notification'];
 const globals = Object.fromEntries(BROWSER.map(g => [g, 'readonly']));
 const rules = {
   'no-undef': 'error', 'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none', varsIgnorePattern: '^_' }], 'no-redeclare': 'error',
@@ -35,6 +35,7 @@ const sources = [
   { name: 'sw.js', code: readFileSync(new URL('sw.js', root), 'utf8') },
   { name: 'cloud/worker.js', code: readFileSync(new URL('cloud/worker.js', root), 'utf8'), filePath: 'cloud/worker.js' },
   { name: 'cloud/bank.js', code: readFileSync(new URL('cloud/bank.js', root), 'utf8'), filePath: 'cloud/bank.js' },
+  { name: 'cloud/push.js', code: readFileSync(new URL('cloud/push.js', root), 'utf8'), filePath: 'cloud/push.js' },
 ];
 let problems = 0;
 for (const s of sources) {
