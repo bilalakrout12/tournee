@@ -376,6 +376,37 @@ export const fetchThresholds = async (): Promise<Record<string, { min: number; m
   const snap = await getDoc(userDoc("settings", "main"));
   return (snap.data() as any)?.th || {};
 };
+// ---------- Banque (lecture seule, par le serveur) ----------
+export type BankStatus = { configured: boolean; connected: boolean; expired?: boolean; bank?: string; validUntil?: string | null; accounts?: { name: string; last4: string }[] };
+const bankCall = async <T,>(body: Record<string, unknown>): Promise<T> => {
+  const token = await cloudIdToken();
+  if (!token) throw new Error("Connecte-toi d'abord au compte Tournée (encart Tournée, page Factures).");
+  let res: Response;
+  try {
+    res = await fetch(`${SERVER}/bank`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Pas de connexion internet.");
+  }
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(out.message || `Erreur du serveur (${res.status})`), { code: out.error });
+  return out as T;
+};
+export const bankStatus = () => bankCall<BankStatus>({ action: "status" });
+export const bankList = () => bankCall<{ banks: string[] }>({ action: "banks" }).then((r) => r.banks);
+export const bankConnect = (bank: string) => bankCall<{ url: string }>({ action: "connect", bank }).then((r) => r.url);
+export const bankCredits = (since?: string) =>
+  bankCall<{ credits: { id: string; date: string; amount: number; from: string; text: string }[] }>({ action: "credits", since }).then((r) => r.credits);
+export const bankDisconnect = () => bankCall({ action: "disconnect" });
+/** Lecture ponctuelle d'une collection du compte (virements déjà traités, relances envoyées) */
+export const fetchDocs = async (col: string): Promise<Record<string, any>> => {
+  if (!currentUid) throw new Error("Connecte-toi à Tournée d'abord (encart Tournée, page Factures).");
+  const snap = await getDocs(collection(db, "users", currentUid, col));
+  return Object.fromEntries(snap.docs.map((d) => [d.id, dec(d.data())]));
+};
 export const isCloudReady = () => state.status === "ready" && !!currentUid;
 
 /** Écrit un document complet de users/<uid>/<col>/<id> (base partagée du Mac) */

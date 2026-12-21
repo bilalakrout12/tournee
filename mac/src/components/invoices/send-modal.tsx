@@ -21,6 +21,8 @@ type Props = {
   locale: string;
   createPdfBlob: () => Promise<Blob | null>;
   onSent: (channel: Channel) => void;
+  /** Autre message que celui d'envoi (relance), avec les mêmes {variables} */
+  preset?: { title: string; subject: string; body: string };
 };
 
 /** Valeurs des {variables} des modèles de message */
@@ -58,6 +60,7 @@ const SendModal = ({
   locale,
   createPdfBlob,
   onSent,
+  preset,
 }: Props) => {
   const isQuote = invoice?.kind === "quote";
   const emails = useMemo(() => clientEmails(client), [client]);
@@ -77,8 +80,8 @@ const SendModal = ({
     if (!open) return;
     const templates = parseTemplates(organization?.message_templates);
     const values = templateValues(invoice, client, organization, locale);
-    setSubject(renderTemplate(isQuote ? templates.quoteSubject : templates.invoiceSubject, values));
-    setBody(renderTemplate(isQuote ? templates.quoteBody : templates.invoiceBody, values));
+    setSubject(renderTemplate(preset?.subject || (isQuote ? templates.quoteSubject : templates.invoiceSubject), values));
+    setBody(renderTemplate(preset?.body || (isQuote ? templates.quoteBody : templates.invoiceBody), values));
     setRecipients(emails);
     setPhoneNumber(phone);
     setChannel(emails.length > 0 ? "direct" : phone ? "sms" : "direct");
@@ -169,7 +172,7 @@ const SendModal = ({
   return (
     <Modal
       open={open}
-      title={isQuote ? "Envoyer le devis" : "Envoyer la facture"}
+      title={preset?.title || (isQuote ? "Envoyer le devis" : "Envoyer la facture")}
       onCancel={onClose}
       width={560}
       footer={[

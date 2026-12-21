@@ -1,6 +1,7 @@
 import { connect } from 'cloudflare:sockets';
 import { MONTHS_FR, monthIdx, makePeriod, quotePeriod, normClientName } from './shared.js';
 import { gmailHtml, gmailText } from './signature.js';
+import { bankReady, bankStatus, disconnect, finishAuth, listBanks, listCredits, startAuth } from './bank.js';
 // Tournée — connecteur pour Claude (serveur MCP sur Cloudflare Workers)
 // Permet de créer un devis en une phrase, Mac éteint : lit les réglages copiés par Tournée Mac
 // (users/<uid>/mac/*), crée le devis dans users/<uid>/quotes (repris ensuite par le Mac, même
@@ -744,6 +745,34 @@ async function sendApi(req, env) {
   catch (e) { return json({ error: 'send_failed', message: String(e.message || e) }, 502, h); }
 }
 
+// ---------- Banque (lecture seule, voir bank.js) ----------
+async function bankApi(req, env, origin) {
+  const h = cors(req);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+  if (req.method !== 'POST') return new Response('POST attendu', { status: 405, headers: h });
+  const uid = await appUser(env, (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+  if (!uid || uid !== env.USER_UID) return json({ error: 'unauthorized', message: 'Réservé au compte de l’entreprise.' }, 401, h);
+  let b = {}; try { b = await req.json(); } catch { }
+  const fs = fsApi(env);
+  try {
+    if (b.action === 'status') return json(await bankStatus(env, fs), 200, h);
+    if (!bankReady(env)) return json({ error: 'not_configured', message: 'Liaison bancaire pas encore activée sur le serveur.' }, 501, h);
+    if (b.action === 'banks') return json({ banks: await listBanks(env) }, 200, h);
+    if (b.action === 'connect') return json({ url: await startAuth(env, { bank: b.bank, redirect: origin + '/bank/callback', state: await sign(env, { k: 'bank', u: uid, exp: nowS() + 1800 }) }) }, 200, h);
+    if (b.action === 'credits') return json({ credits: await listCredits(env, fs, b.since) }, 200, h);
+    if (b.action === 'disconnect') { await disconnect(env, fs); return json({ ok: true }, 200, h); }
+    return json({ error: 'bad_action', message: 'Action inconnue.' }, 400, h);
+  } catch (e) { return json({ error: e.code || 'bank', message: String(e.message || e) }, 502, h); }
+}
+const bankPage = (title, text, status = 200) => new Response(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tournée</title><style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:24px}main{max-width:400px}h1{font-size:26px;letter-spacing:-.02em;margin:0 0 10px}p{margin:0}</style></head><body><main><h1>${htmlEsc(title)}</h1><p>${htmlEsc(text)}</p></main></body></html>`, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+async function bankCallback(url, env) {
+  const st = await unsign(env, url.searchParams.get('state'));
+  if (!st || st.k !== 'bank' || st.u !== env.USER_UID) return bankPage('Lien expiré', 'Relance la connexion de la banque depuis Tournée Mac.', 400);
+  if (url.searchParams.get('error')) return bankPage('Connexion annulée', 'Ta banque n’a pas été reliée. Tu peux recommencer depuis Tournée Mac.', 400);
+  try { await finishAuth(env, fsApi(env), url.searchParams.get('code') || ''); return bankPage('Banque reliée', 'Tu peux fermer cette page et revenir dans Tournée Mac.'); }
+  catch (e) { return bankPage('Connexion impossible', String(e.message || e), 502); }
+}
+
 // ---------- Connexion OAuth (Claude) ----------
 // Sans base de données : identifiants clients, codes et jetons sont signés (HMAC, clé dérivée de MCP_TOKEN).
 const API_KEY = 'AIzaSyDvG1t3IAzbsNyVKGy9-XkX6-LEnmv6eJ8'; // clé web publique de Firebase (déjà dans l'appli iPhone)
@@ -836,7 +865,7 @@ export default {
     const env = { ...env0, MCP_TOKEN: String(env0.MCP_TOKEN || '').trim() };
     const url = new URL(req.url), origin = url.origin;
     if (!env.MCP_TOKEN || env.MCP_TOKEN.length < 24 || !env.FIREBASE_SA || !env.USER_UID) return new Response('Connecteur Tournée : configuration incomplète (MCP_TOKEN, FIREBASE_SA, USER_UID).', { status: 500 });
-    if (req.method === 'OPTIONS' && url.pathname !== '/route' && url.pathname !== '/send') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
+    if (req.method === 'OPTIONS' && url.pathname !== '/route' && url.pathname !== '/send' && url.pathname !== '/bank') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'pdf' && parts[1] && req.method === 'GET') {
       const id = decodeURIComponent(parts[1]);
@@ -852,6 +881,8 @@ export default {
     }
     if (url.pathname === '/route') return routeApi(req, env);
     if (url.pathname === '/send') return sendApi(req, env);
+    if (url.pathname === '/bank') return bankApi(req, env, origin);
+    if (url.pathname === '/bank/callback' && req.method === 'GET') return bankCallback(url, env);
     const o = await oauth(req, env, url);
     if (o) return o;
     if (url.pathname === '/mcp') {

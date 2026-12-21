@@ -259,3 +259,57 @@ describe('e-mails (/send)', () => {
 });
 
 test('le propriétaire attendu par le test est bien celui configuré', () => assert.equal(env.USER_UID, UID));
+
+describe('banque en lecture seule (/bank)', () => {
+  const bank = async (body, token = 'id-owner') => { const r = await W('/bank', { method: 'POST', headers: { Authorization: 'Bearer ' + token, Origin: 'tauri://localhost', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, cors: r.headers.get('access-control-allow-origin'), ...(await r.json()) }; };
+  const tx = (o = {}) => ({ status: 'BOOK', credit_debit_indicator: 'CRDT', transaction_amount: { currency: 'EUR', amount: '280.10' }, booking_date: '2027-06-05', debtor: { name: 'CRAUS DENIS' }, remittance_information: ['Facture  F-12', 'mai'], ...o });
+  let state;
+  test('réservé au propriétaire ; pré-requête CORS acceptée', async () => {
+    assert.equal((await bank({ action: 'status' }, 'id-member')).status, 401);
+    assert.equal((await bank({ action: 'credits' }, 'nope')).status, 401);
+    const o = await W('/bank', { method: 'OPTIONS', headers: { Origin: 'tauri://localhost' } });
+    assert.equal(o.headers.get('access-control-allow-origin'), 'tauri://localhost');
+  });
+  test('sans clé : indiqué clairement', async () => {
+    const saved = env; env = { ...env, EB_KEY: '' };
+    try { assert.deepEqual([(await bank({ action: 'status' })).configured, (await bank({ action: 'banks' })).status], [false, 501]); } finally { env = saved; }
+  });
+  test('connexion : jeton signé, lecture des opérations seulement, retour protégé', async () => {
+    assert.ok((await bank({ action: 'banks' })).banks.includes("Caisse d'Epargne Côte d'Azur"));
+    assert.deepEqual([B.state.bank.jwt.head.kid, B.state.bank.jwt.claims.aud], ['app-1', 'api.enablebanking.com']);
+    const c = await bank({ action: 'connect', bank: "Caisse d'Epargne Côte d'Azur" });
+    assert.equal(c.url, 'https://banque.example/auth');
+    const a = B.state.bank.auth;
+    assert.deepEqual([a.psu_type, a.redirect_url, a.access.transactions, a.access.balances], ['personal', 'https://w.dev/bank/callback', true, false]);
+    assert.ok(new Date(a.access.valid_until) < new Date(Date.now() + 180 * 864e5));
+    state = a.state;
+    assert.equal((await W('/bank/callback?code=bon&state=faux')).status, 400);
+    assert.equal(B.read('bank/session'), undefined);
+    assert.equal((await W('/bank/callback?error=access_denied&state=' + state)).status, 400);
+    const okp = await W('/bank/callback?code=bon&state=' + state);
+    assert.match(await okp.text(), /Banque reliée/);
+    const s = await bank({ action: 'status' });
+    assert.deepEqual([s.connected, s.accounts], [true, [{ name: 'Compte courant', last4: '0185' }]]);
+    assert.ok(!JSON.stringify(B.read('bank/session')).includes('FR76'), 'IBAN jamais enregistré');
+  });
+  test('seuls les virements reçus sortent, toutes pages lues, identifiants stables', async () => {
+    B.state.bank.pages = [[tx(), tx(), tx({ credit_debit_indicator: 'DBIT', remittance_information: ['LOYER'] })], [tx({ status: 'PDNG' }), tx({ transaction_amount: { currency: 'EUR', amount: '70' }, debtor: null, booking_date: '2027-06-09' })]];
+    const r1 = await bank({ action: 'credits', since: '2020-01-01' }), r2 = await bank({ action: 'credits' });
+    assert.deepEqual(r1.credits.map(x => [x.date, x.amount, x.from, x.text]), [['2027-06-09', 7000, '', 'Facture F-12 mai'], ['2027-06-05', 28010, 'CRAUS DENIS', 'Facture F-12 mai'], ['2027-06-05', 28010, 'CRAUS DENIS', 'Facture F-12 mai']]);
+    assert.equal(new Set(r1.credits.map(x => x.id)).size, 3);
+    assert.deepEqual(r1.credits, r2.credits);
+    assert.ok(!JSON.stringify(r1).includes('LOYER'));
+    assert.ok((Date.now() - new Date(B.state.bank.from)) / 864e5 < 90.5, 'jamais plus de 90 jours');
+  });
+  test('autorisation expirée, limite de lectures, déconnexion', async () => {
+    B.state.bank.fail = [401, 'EXPIRED_SESSION'];
+    assert.equal((await bank({ action: 'credits' })).error, 'expired');
+    B.state.bank.fail = [429, 'ASPSP_RATE_LIMIT_EXCEEDED'];
+    assert.equal((await bank({ action: 'credits' })).error, 'rate');
+    B.state.bank.fail = null;
+    await bank({ action: 'disconnect' });
+    assert.deepEqual(B.state.bank.closed, ['s1']);
+    assert.equal((await bank({ action: 'status' })).connected, false);
+    assert.equal((await bank({ action: 'credits' })).error, 'disconnected');
+  });
+});

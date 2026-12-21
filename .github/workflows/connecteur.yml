@@ -1,7 +1,8 @@
 name: Connecteur Tournée (Claude)
 # Déploie cloud/worker.js sur Cloudflare Workers. Secrets GitHub nécessaires :
 # CLOUDFLARE_API_TOKEN, FIREBASE_SA, MCP_TOKEN (l'identifiant de compte est dans cloud/wrangler.toml)
-# Facultatif : TOMTOM_KEY (temps de trajet avec le trafic réel), SMTP_USER + SMTP_PASS (utilisateur SMTP2GO pour l'envoi d'e-mails)
+# Facultatif : TOMTOM_KEY (temps de trajet avec le trafic réel), SMTP_USER + SMTP_PASS (utilisateur SMTP2GO pour l'envoi d'e-mails),
+# EB_APP_ID + EB_KEY (Enable Banking, lecture seule des virements reçus)
 on:
   push:
     branches: [main]
@@ -65,3 +66,16 @@ jobs:
           if [ -z "$SMTP_USER" ] || [ -z "$SMTP_PASS" ]; then echo "::warning::SMTP_USER ou SMTP_PASS absent : envoi d'e-mails désactivé"; exit 0; fi
           printf '%s' "$SMTP_USER" | npx --yes wrangler@3 secret put SMTP_USER
           printf '%s' "$SMTP_PASS" | npx --yes wrangler@3 secret put SMTP_PASS
+
+      - name: Liaison bancaire en lecture seule (Enable Banking)
+        if: steps.check.outputs.ready == 'true'
+        working-directory: cloud
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EB_APP_ID: ${{ secrets.EB_APP_ID }}
+          EB_KEY: ${{ secrets.EB_KEY }}
+        run: |
+          if [ -z "$EB_APP_ID" ] || [ -z "$EB_KEY" ]; then echo "::notice::EB_APP_ID ou EB_KEY absent : liaison bancaire désactivée"; exit 0; fi
+          case "$EB_KEY" in *"BEGIN PRIVATE KEY"*) ;; *) echo "::error::EB_KEY doit être le contenu complet du fichier .pem (BEGIN PRIVATE KEY)"; exit 1;; esac
+          printf '%s' "$EB_APP_ID" | npx --yes wrangler@3 secret put EB_APP_ID
+          printf '%s' "$EB_KEY" | npx --yes wrangler@3 secret put EB_KEY

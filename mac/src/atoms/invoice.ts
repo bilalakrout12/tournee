@@ -50,11 +50,8 @@ export const setInvoicesAtom = atom(null, async (get, set, kind: DocumentKind = 
 
 // Invoice
 export const invoiceIdAtom = atom<string | null>(null);
-export const invoiceAtom = atom(
-  async (get) => {
-    const invoiceId = get(invoiceIdAtom);
-    if (!invoiceId) return null;
-
+/** Une facture ou un devis complet (lignes comprises), montants en euros */
+export const loadInvoice = async (invoiceId: string) => {
     try {
       const [invoice, lineItems] = await Promise.all([
         invoke<any>("get_invoice", { invoiceId }),
@@ -82,6 +79,11 @@ export const invoiceAtom = atom(
       console.error("Failed to fetch invoice:", error);
       return null;
     }
+};
+export const invoiceAtom = atom(
+  async (get) => {
+    const invoiceId = get(invoiceIdAtom);
+    return invoiceId ? loadInvoice(invoiceId) : null;
   },
   async (get, set, newValues: any) => {
     const invoiceId = get(invoiceIdAtom);
