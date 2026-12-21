@@ -1,37 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { Alert, Button, Card, Empty, Popconfirm, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
-import { BankOutlined, CheckOutlined, ReloadOutlined, SendOutlined } from "@ant-design/icons";
-import { pdf } from "@react-pdf/renderer";
+import { Alert, Button, Card, DatePicker, Empty, Input, Popconfirm, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
+import { BankOutlined, CheckOutlined, ReloadOutlined } from "@ant-design/icons";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useLingui } from "@lingui/react";
 import { invoke } from "@tauri-apps/api/core";
+import dayjs from "dayjs";
 
 import { clientsAtom, setClientsAtom } from "src/atoms/client";
-import { loadInvoice } from "src/atoms/invoice";
 import { organizationAtom, organizationIdAtom } from "src/atoms/organization";
-import InvoicePDF from "src/components/invoices/pdf";
-import SendModal from "src/components/invoices/send-modal";
-import { REMINDER_TEXTS, isOpen, lateInvoices, matchCredits, type Credit, type Late, type OpenInvoice, type Proposal, type Reminder } from "src/utils/bank";
-import { bankConnect, bankCredits, bankDisconnect, bankList, bankStatus, fetchDocs, getCloud, putCloudDoc, subscribeCloud, type BankStatus } from "src/utils/cloud";
+import { isOpen, matchCredits, payerOf, suggestClient, unknownPayers, type Credit, type Payer, type Proposal, type Unknown } from "src/utils/bank";
+import {
+  bankConnect,
+  bankCredits,
+  bankDisconnect,
+  bankList,
+  bankStatus,
+  deleteCloudDoc,
+  fetchDocs,
+  getCloud,
+  newId,
+  putCloudDoc,
+  subscribeCloud,
+  type BankStatus,
+} from "src/utils/cloud";
 import { getFormattedNumber } from "src/utils/currencies";
+import { fullClientName } from "src/utils/names";
 import { shortDate } from "src/utils/season";
 
 const { Title, Text } = Typography;
 // Virements lus pendant cette ouverture de l'appli : jamais enregistrés sur le disque
 let memory: { credits: Credit[]; at: number } | null = null;
 const FRESH = 6 * 3600e3; // les banques limitent le nombre de lectures par jour
-const isoDay = (ms: number) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-const LEVELS: Record<Proposal["level"], { color: string; label: string }> = {
-  sure: { color: "green", label: "Montant et client" },
-  maybe: { color: "gold", label: "Montant seul : vérifie" },
-  differs: { color: "red", label: "Montant différent" },
-};
+const NOT_CLIENT = "__no__";
 
 const Payments = () => {
   const { i18n } = useLingui();
@@ -40,36 +42,32 @@ const Payments = () => {
   const organization: any = useAtomValue(organizationAtom);
   const clients = useAtomValue(clientsAtom);
   const loadClients = useSetAtom(setClientsAtom);
-  const [invoices, setInvoices] = useState<OpenInvoice[]>([]);
+  const [invoices, setInvoices] = useState<any[]>([]);
   const [status, setStatus] = useState<BankStatus | null>(null);
   const [banks, setBanks] = useState<string[] | null>(null);
   const [bank, setBank] = useState<string>();
   const [credits, setCredits] = useState<Credit[]>(memory?.credits || []);
   const [readAt, setReadAt] = useState(memory?.at || 0);
   const [used, setUsed] = useState<Set<string>>(new Set());
-  const [reminders, setReminders] = useState<Record<string, Reminder[]>>({});
+  const [payers, setPayers] = useState<Payer[]>([]);
+  const [draft, setDraft] = useState<Record<string, { words?: string; clientId?: string }>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [sending, setSending] = useState<{ late: Late; invoice: any } | null>(null);
   const reading = useRef(false);
   const ready = cloud.status === "ready";
 
   const refreshInvoices = useCallback(async () => {
-    if (!organizationId) return [];
-    const list = ((await invoke<any[]>("get_invoices", { organizationId, kind: "invoice" })) || []).filter(isOpen) as OpenInvoice[];
-    setInvoices(list);
-    return list;
+    if (!organizationId) return;
+    setInvoices((await invoke<any[]>("get_invoices", { organizationId, kind: "invoice" })) || []);
   }, [organizationId]);
 
-  const read = useCallback(async (open: OpenInvoice[]) => {
+  const read = useCallback(async () => {
     if (reading.current) return;
     reading.current = true;
     setBusy("read");
     setError("");
     try {
-      // Pas plus loin que la plus ancienne facture en attente
-      const since = open.length ? isoDay(Math.min(...open.map((i) => Number(i.date))) - 7 * 864e5) : isoDay(Date.now() - 30 * 864e5);
-      const list = await bankCredits(since);
+      const list = await bankCredits();
       memory = { credits: list, at: Date.now() };
       setCredits(list);
       setReadAt(memory.at);
@@ -84,15 +82,15 @@ const Payments = () => {
 
   const start = useCallback(async () => {
     try {
-      const [open, s, done, rem] = await Promise.all([refreshInvoices(), bankStatus(), fetchDocs("bank_matches"), fetchDocs("reminders")]);
+      const [s, done, rules] = await Promise.all([bankStatus(), fetchDocs("bank_matches"), fetchDocs("bank_payers")]);
       setStatus(s);
       setUsed(new Set(Object.keys(done)));
-      setReminders(Object.fromEntries(Object.entries(rem).map(([id, r]) => [id, r.sent || []])));
-      if (s.connected && (!memory || Date.now() - memory.at > FRESH)) await read(open);
+      setPayers(Object.entries(rules).map(([id, r]) => ({ ...r, id })));
+      if (s.connected && (!memory || Date.now() - memory.at > FRESH)) await read();
     } catch (e: any) {
       setError(e.message);
     }
-  }, [refreshInvoices, read]);
+  }, [read]);
 
   useEffect(() => {
     loadClients();
@@ -116,9 +114,21 @@ const Payments = () => {
   }, [waiting, banks]);
 
   const money = (cents: number) => getFormattedNumber(cents / 100, organization?.currency || "EUR", i18n.locale, organization);
-  const proposals = useMemo(() => (status?.connected ? matchCredits(credits, invoices, used) : []), [credits, invoices, used, status]);
-  const inBank = new Set(proposals.flatMap((p) => p.invoices.map((i) => i.id)));
-  const late = lateInvoices(invoices, reminders);
+  const clientName = (id: string | null) => {
+    const c = clients.find((x: any) => x.id === id);
+    return c ? fullClientName(c) : "Client supprimé";
+  };
+  // Un client supprimé ne reconnaît plus personne : ses payeurs sont à attribuer de nouveau
+  const rules = useMemo(() => payers.filter((p) => p.ignore || clients.some((c: any) => c.id === p.clientId)), [payers, clients]);
+  const open = useMemo(() => invoices.filter(isOpen), [invoices]);
+  const connected = !!status?.connected;
+  const proposals = useMemo(() => (connected ? matchCredits(credits, open, used, rules) : []), [connected, credits, open, used, rules]);
+  const unknown = useMemo(() => (connected && clients.length ? unknownPayers(credits, rules) : []), [connected, credits, rules, clients]);
+  const paid = useMemo(
+    () => invoices.filter((i) => i.state === "paid").sort((a, b) => (a.paidAt ? 1 : 0) - (b.paidAt ? 1 : 0) || (b.paidAt || b.date) - (a.paidAt || a.date)),
+    [invoices],
+  );
+  const undated = paid.filter((i) => !i.paidAt).length;
 
   const act = async (key: string, job: () => Promise<void>) => {
     setBusy(key);
@@ -130,23 +140,24 @@ const Payments = () => {
       setBusy("");
     }
   };
-  const markUsed = async (p: Proposal, list: OpenInvoice[]) => {
-    await putCloudDoc("bank_matches", p.credit.id, {
-      date: p.credit.date,
-      amount: p.credit.amount,
-      invoices: list.map((i) => i.id),
-      at: new Date().toISOString(),
-    });
+  const markUsed = async (p: Proposal, ids: string[]) => {
+    await putCloudDoc("bank_matches", p.credit.id, { date: p.credit.date, amount: p.credit.amount, invoices: ids, at: new Date().toISOString() });
     setUsed((u) => new Set(u).add(p.credit.id));
   };
   const accept = (p: Proposal) =>
     act(p.credit.id, async () => {
-      for (const i of p.invoices) await invoke("update_invoice_state", { invoiceId: i.id, state: "paid" });
-      await markUsed(p, p.invoices);
+      const paidAt = dayjs(`${p.credit.date}T12:00:00`).valueOf();
+      for (const i of p.invoices) await invoke("update_invoice_state", { invoiceId: i.id, state: "paid", paidAt });
+      await markUsed(p, p.invoices.map((i) => i.id));
       await refreshInvoices();
       message.success(p.invoices.length > 1 ? `${p.invoices.length} factures payées` : `Facture ${p.invoices[0].number} payée`);
     });
   const ignore = (p: Proposal) => act(p.credit.id, () => markUsed(p, []));
+  const setPaidAt = (invoice: any, paidAt: number) =>
+    act(`d${invoice.id}`, async () => {
+      await invoke("update_invoice_state", { invoiceId: invoice.id, state: "paid", paidAt });
+      await refreshInvoices();
+    });
   const connect = () =>
     act("connect", async () => {
       if (bank) await openUrl(await bankConnect(bank));
@@ -159,42 +170,51 @@ const Payments = () => {
       setReadAt(0);
       setStatus(await bankStatus());
     });
-  const remind = (x: Late) =>
-    act(x.invoice.id, async () => {
-      const invoice = await loadInvoice(x.invoice.id);
-      if (!invoice) throw new Error("Facture introuvable");
-      setSending({ late: x, invoice });
-    });
-  const reminded = async () => {
-    if (!sending) return;
-    const { invoice, sent, next } = sending.late;
-    const list = [...sent, { at: new Date().toISOString(), level: next }];
-    setReminders((r) => ({ ...r, [invoice.id]: list }));
-    await putCloudDoc("reminders", invoice.id, { number: invoice.number, sent: list }).catch((e) => message.error(`Relance non notée : ${e.message}`));
+
+  const keyOf = (u: Unknown) => u.credits[0].id;
+  const choice = (u: Unknown) => {
+    const d = draft[keyOf(u)] || {};
+    return { words: d.words ?? u.words, clientId: d.clientId ?? suggestClient(u.credits[0], clients, open) ?? undefined };
   };
-  const sendClient = sending ? clients.find((c: any) => c.id === sending.invoice.clientId) : null;
+  const change = (u: Unknown, patch: { words?: string; clientId?: string }) => setDraft((all) => ({ ...all, [keyOf(u)]: { ...all[keyOf(u)], ...patch } }));
+  const assign = (u: Unknown) =>
+    act(keyOf(u), async () => {
+      const { words, clientId } = choice(u);
+      const no = clientId === NOT_CLIENT;
+      const rule: Payer = { id: newId(), words: words.trim(), clientId: no ? null : clientId!, clientName: no ? "" : clientName(clientId!), ignore: no };
+      if (!u.credits.some((c) => payerOf(c, [rule]))) throw new Error("Ces mots ne figurent pas dans le virement.");
+      const { id, ...data } = rule;
+      await putCloudDoc("bank_payers", id, { ...data, at: new Date().toISOString() });
+      setPayers((list) => [...list, rule]);
+    });
+  const forget = (p: Payer) =>
+    act(p.id, async () => {
+      await deleteCloudDoc("bank_payers", p.id);
+      setPayers((list) => list.filter((x) => x.id !== p.id));
+    });
+
+  const label = (c: Credit) => c.from || c.text || "Sans libellé";
 
   return (
     <>
       <Title level={3} style={{ marginTop: 0 }}>
         Encaissements
       </Title>
-      {!ready ? (
-        <Alert type="info" showIcon message="Connecte d'abord le compte Tournée (encart Tournée, page Factures)." />
-      ) : (
-        <Space direction="vertical" size={16} style={{ width: "100%" }}>
-          {error && <Alert type="error" showIcon closable message={error} onClose={() => setError("")} />}
-
+      <Space direction="vertical" size={16} style={{ width: "100%" }}>
+        {error && <Alert type="error" showIcon closable message={error} onClose={() => setError("")} />}
+        {!ready ? (
+          <Alert type="info" showIcon message="Connecte d'abord le compte Tournée (encart Tournée, page Factures) pour relier ta banque." />
+        ) : (
           <Card
             title="Virements reçus"
             extra={
-              status?.connected && (
+              connected && (
                 <Space>
                   <Text type="secondary">
-                    {status.bank}
-                    {readAt ? ` · lu à ${new Date(readAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                    {status?.bank}
+                    {readAt ? ` · lu à ${dayjs(readAt).format("HH:mm")}` : ""}
                   </Text>
-                  <Button icon={<ReloadOutlined />} loading={busy === "read"} onClick={() => read(invoices)}>
+                  <Button icon={<ReloadOutlined />} loading={busy === "read"} onClick={read}>
                     Actualiser
                   </Button>
                   <Popconfirm title="Déconnecter la banque ?" okText="Déconnecter" cancelText="Annuler" onConfirm={disconnect}>
@@ -208,7 +228,7 @@ const Payments = () => {
               !error && <Spin />
             ) : !status.configured ? (
               <Text type="secondary">La liaison bancaire n'est pas encore activée sur le serveur (clé Enable Banking manquante).</Text>
-            ) : !status.connected ? (
+            ) : !connected ? (
               <Space direction="vertical">
                 <Text>
                   {status.expired ? "L'autorisation de ta banque a expiré : reconnecte-la." : "Relie ton compte en lecture seule : seuls les virements reçus sont lus, aucun paiement n'est possible."}
@@ -221,7 +241,7 @@ const Payments = () => {
                 </Space>
               </Space>
             ) : proposals.length === 0 ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={busy === "read" ? "Lecture en cours…" : "Aucun virement ne correspond à une facture en attente."} />
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={busy === "read" ? "Lecture en cours…" : "Aucun virement de client à rapprocher d'une facture."} />
             ) : (
               <Table
                 rowKey={(p) => p.credit.id}
@@ -229,25 +249,25 @@ const Payments = () => {
                 pagination={false}
                 columns={[
                   { title: "Date", width: 110, render: (_, p) => shortDate(p.credit.date) },
-                  { title: "Virement", render: (_, p) => <Text ellipsis={{ tooltip: p.credit.text }} style={{ maxWidth: 260 }}>{p.credit.from || p.credit.text || "Sans libellé"}</Text> },
-                  { title: "Reçu", align: "right", width: 110, render: (_, p) => <Text strong>{money(p.credit.amount)}</Text> },
+                  { title: "Client", render: (_, p) => clientName(p.clientId) },
+                  { title: "Reçu", align: "right", width: 120, render: (_, p) => <Text strong>{money(p.credit.amount)}</Text> },
                   {
                     title: "Facture",
                     render: (_, p) =>
                       p.invoices.map((i) => (
                         <div key={i.id}>
-                          <Link to={`/invoices/${i.id}`}>{i.number}</Link> {i.clientName}
+                          <Link to={`/invoices/${i.id}`}>{i.number}</Link>
                           {(p.level === "differs" || p.invoices.length > 1) && ` · ${money(i.total)}`}
                         </div>
                       )),
                   },
-                  { title: "", width: 180, render: (_, p) => <Tag color={LEVELS[p.level].color}>{LEVELS[p.level].label}</Tag> },
+                  { title: "", width: 160, render: (_, p) => (p.level === "differs" ? <Tag color="red">Montant différent</Tag> : <Tag color="green">Montant exact</Tag>) },
                   {
                     title: "",
                     align: "right",
                     render: (_, p) => (
                       <Space>
-                        {p.level !== "differs" && (
+                        {p.level === "exact" && (
                           <Button type="primary" icon={<CheckOutlined />} loading={busy === p.credit.id} onClick={() => accept(p)}>
                             Payée
                           </Button>
@@ -262,59 +282,116 @@ const Payments = () => {
               />
             )}
           </Card>
+        )}
 
-          <Card title={late.length ? `En retard (${late.length})` : "En retard"}>
-            {late.length === 0 ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aucune facture en retard." />
-            ) : (
-              <Table
-                rowKey={(x) => x.invoice.id}
-                dataSource={late}
-                pagination={false}
-                columns={[
-                  { title: "Facture", render: (_, x) => <Link to={`/invoices/${x.invoice.id}`}>{x.invoice.number}</Link> },
-                  { title: "Client", render: (_, x) => x.invoice.clientName },
-                  { title: "Montant", align: "right", render: (_, x) => <Text strong>{money(x.invoice.total)}</Text> },
-                  { title: "Retard", render: (_, x) => `${x.days} jour${x.days > 1 ? "s" : ""}` },
-                  {
-                    title: "Relances",
-                    render: (_, x) =>
-                      inBank.has(x.invoice.id) ? (
-                        <Tag color="gold">Virement à vérifier ci-dessus</Tag>
-                      ) : x.sent.length ? (
-                        `${x.sent.length} · dernière le ${shortDate(x.sent[x.sent.length - 1].at.slice(0, 10))}`
-                      ) : (
-                        <Text type="secondary">aucune</Text>
-                      ),
-                  },
-                  {
-                    title: "",
-                    align: "right",
-                    render: (_, x) => (
-                      <Button type={x.ready && !inBank.has(x.invoice.id) ? "primary" : "default"} icon={<SendOutlined />} loading={busy === x.invoice.id} onClick={() => remind(x)}>
-                        {REMINDER_TEXTS[x.next].label}
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
-            )}
+        {connected && unknown.length > 0 && (
+          <Card title={`Payeurs à attribuer (${unknown.length})`}>
+            <Text type="secondary" style={{ display: "block", marginBottom: 12 }}>
+              Choisis la fiche client : les prochains virements contenant ces mots seront reconnus, ici et dans les notifications de l'iPhone. « Pas un client » masque ce payeur partout.
+            </Text>
+            <Table
+              rowKey={keyOf}
+              dataSource={unknown}
+              pagination={unknown.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
+              columns={[
+                {
+                  title: "Virement",
+                  render: (_, u) => (
+                    <>
+                      <Text ellipsis={{ tooltip: u.credits[0].text }} style={{ maxWidth: 230, display: "block" }}>
+                        {label(u.credits[0])}
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {money(u.credits[0].amount)} le {shortDate(u.credits[0].date)}
+                        {u.credits.length > 1 ? ` · ${u.credits.length} virements` : ""}
+                      </Text>
+                    </>
+                  ),
+                },
+                { title: "Mots à reconnaître", width: 210, render: (_, u) => <Input aria-label="Mots à reconnaître" value={choice(u).words} onChange={(e) => change(u, { words: e.target.value })} /> },
+                {
+                  title: "Fiche client",
+                  width: 270,
+                  render: (_, u) => (
+                    <Select
+                      showSearch
+                      optionFilterProp="label"
+                      style={{ width: "100%" }}
+                      placeholder="À qui est ce virement ?"
+                      value={choice(u).clientId}
+                      onChange={(clientId) => change(u, { clientId })}
+                      options={[{ value: NOT_CLIENT, label: "Pas un client" }, ...clients.map((c: any) => ({ value: c.id, label: fullClientName(c) }))]}
+                    />
+                  ),
+                },
+                {
+                  title: "",
+                  align: "right",
+                  render: (_, u) => (
+                    <Button type="primary" disabled={!choice(u).clientId || !choice(u).words.trim()} loading={busy === keyOf(u)} onClick={() => assign(u)}>
+                      Attribuer
+                    </Button>
+                  ),
+                },
+              ]}
+            />
           </Card>
-        </Space>
-      )}
-      {sending && (
-        <SendModal
-          open
-          onClose={() => setSending(null)}
-          invoice={sending.invoice}
-          client={sendClient}
-          organization={organization}
-          locale={i18n.locale}
-          preset={{ title: `${REMINDER_TEXTS[sending.late.next].label} · ${sending.invoice.number}`, ...REMINDER_TEXTS[sending.late.next] }}
-          createPdfBlob={async () => (sendClient ? pdf(<InvoicePDF invoice={sending.invoice} client={sendClient} organization={organization} taxRates={[]} i18n={i18n} />).toBlob() : null)}
-          onSent={reminded}
-        />
-      )}
+        )}
+
+        {payers.length > 0 && (
+          <Card title="Payeurs reconnus">
+            <Space wrap>
+              {payers.map((p) => (
+                <Popconfirm key={p.id} title="Oublier ce payeur ?" description="Ses virements seront de nouveau à attribuer." okText="Oublier" cancelText="Annuler" onConfirm={() => forget(p)}>
+                  <Tag style={{ cursor: "pointer" }}>
+                    {p.words} → {p.ignore ? "pas un client" : clientName(p.clientId)} ✕
+                  </Tag>
+                </Popconfirm>
+              ))}
+            </Space>
+          </Card>
+        )}
+
+        <Card title="Dates de paiement">
+          {undated > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={`${undated} facture${undated > 1 ? "s payées" : " payée"} sans date de paiement`}
+              description="Elles comptent dans le chiffre d'affaires au mois de la facture tant que la date n'est pas renseignée."
+            />
+          )}
+          <Table
+            rowKey="id"
+            size="small"
+            dataSource={paid}
+            pagination={paid.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
+            locale={{ emptyText: "Aucune facture payée." }}
+            columns={[
+              { title: "Facture", render: (_, i) => <Link to={`/invoices/${i.id}`}>{i.number}</Link> },
+              { title: "Client", dataIndex: "clientName" },
+              { title: "Du", render: (_, i) => dayjs(i.date).format("DD/MM/YYYY") },
+              { title: "Montant", align: "right", render: (_, i) => money(i.total) },
+              {
+                title: "Payée le",
+                width: 180,
+                render: (_, i) => (
+                  <DatePicker
+                    format="DD/MM/YYYY"
+                    allowClear={false}
+                    placeholder="À renseigner"
+                    status={i.paidAt ? undefined : "warning"}
+                    value={i.paidAt ? dayjs(i.paidAt) : null}
+                    maxDate={dayjs()}
+                    onChange={(d) => d && setPaidAt(i, d.hour(12).minute(0).second(0).valueOf())}
+                  />
+                ),
+              },
+            ]}
+          />
+        </Card>
+      </Space>
     </>
   );
 };

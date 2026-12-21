@@ -113,6 +113,7 @@ const docRow = (inv: any, lines: any[]) => ({
   total: Number(inv.total) || 0, // centimes
   subTotal: Number(inv.subTotal) || 0,
   taxTotal: Number(inv.taxTotal) || 0,
+  paidAt: inv.paidAt != null ? Number(inv.paidAt) : null, // date du paiement (ms)
   lineItems: (lines || []).map(lineRow),
 });
 
@@ -402,8 +403,8 @@ const syncDocs = async (org: string, r: SyncReport) => {
       } else {
         const issued = cur.kind === "invoice" && cur.state !== "draft";
         const contentChanged =
-          hash({ ...cur, state: null, clientName: null, number: null }) !==
-          hash({ ...docRow({ ...d, kind: cur.kind }, d.lineItems || []), state: null, clientName: null, number: null, total: cur.total, subTotal: cur.subTotal, taxTotal: cur.taxTotal });
+          hash({ ...cur, state: null, paidAt: null, clientName: null, number: null }) !==
+          hash({ ...docRow({ ...d, kind: cur.kind }, d.lineItems || []), state: null, paidAt: null, clientName: null, number: null, total: cur.total, subTotal: cur.subTotal, taxTotal: cur.taxTotal });
         if (issued && contentChanged) {
           await refuse(col, d.id, "Facture émise : contenu non modifiable (seul l'état peut changer ; faire un avoir).", r);
         } else if (contentChanged) {
@@ -422,7 +423,8 @@ const syncDocs = async (org: string, r: SyncReport) => {
             },
           });
         }
-        if (state !== cur.state) await invoke("update_invoice_state", { invoiceId: d.id, state });
+        const paidAt = state === "paid" && Number(d.paidAt) > 0 ? Number(d.paidAt) : null;
+        if (state !== cur.state || (paidAt && paidAt !== cur.paidAt)) await invoke("update_invoice_state", { invoiceId: d.id, state, paidAt });
       }
       r.applied += 1;
       const row = await localDoc(d.id);

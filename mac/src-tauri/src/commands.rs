@@ -123,9 +123,10 @@ pub async fn update_invoice(
 pub async fn update_invoice_state(
     invoice_id: String,
     state: String,
+    paid_at: Option<i64>,
     db: State<'_, Database>,
 ) -> Result<Invoice, String> {
-    db.update_invoice_state(&invoice_id, &state)
+    db.update_invoice_state(&invoice_id, &state, paid_at)
         .await
         .map_err(|e| handle_db_error(e, "update_invoice_state"))
 }

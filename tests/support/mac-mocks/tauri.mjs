@@ -37,7 +37,7 @@ export async function invoke(cmd, a = {}) {
       if (lineItems) db.lines.set(a.invoiceId, lineItems.map(l => ({ ...l, invoiceId: a.invoiceId })));
       return null;
     }
-    case 'update_invoice_state': db.invoices.set(a.invoiceId, { ...db.invoices.get(a.invoiceId), state: a.state }); return null;
+    case 'update_invoice_state': { const i = db.invoices.get(a.invoiceId); db.invoices.set(a.invoiceId, { ...i, state: a.state, paidAt: a.state === 'paid' ? a.paidAt ?? i.paidAt ?? 1 : null }); return null; }
     case 'delete_invoice': db.invoices.delete(a.invoiceId); db.lines.delete(a.invoiceId); return true;
     default: throw new Error(`Commande Tauri non simulée : ${cmd}`);
   }

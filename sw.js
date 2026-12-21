@@ -1,6 +1,6 @@
 /* Tournée Piscines : fonctionnement hors ligne.
    Change VERSION à chaque mise en ligne d'une nouvelle version de l'appli. */
-const VERSION = 'tournee-v1.24.0';
+const VERSION = 'tournee-v1.25.0';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -12,6 +12,16 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
     .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== 'tournee-fonts').map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
+});
+
+// Notification d'un paiement reçu (contenu chiffré, envoyé par le serveur Tournée)
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data.json(); } catch { }
+  e.waitUntil(self.registration.showNotification(d.title || 'Tournée', { body: d.body || '', tag: d.tag, icon: './icon-192.png', lang: 'fr' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => (l[0] ? l[0].focus() : self.clients.openWindow('./'))));
 });
 
 self.addEventListener('fetch', e => {

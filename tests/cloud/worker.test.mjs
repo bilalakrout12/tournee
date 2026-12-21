@@ -1,7 +1,7 @@
 // Connecteur Cloudflare (cloud/worker.js) : OAuth, outils MCP, PDF, trajets, e-mails.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createDecipheriv, createECDH, createHmac, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { startBackend, UID, PASSWORD, TINY_JPEG } from '../support/fake-backend.mjs';
 
 const worker = (await import('../../cloud/worker.js')).default;
@@ -311,5 +311,85 @@ describe('banque en lecture seule (/bank)', () => {
     assert.deepEqual(B.state.bank.closed, ['s1']);
     assert.equal((await bank({ action: 'status' })).connected, false);
     assert.equal((await bank({ action: 'credits' })).error, 'disconnected');
+  });
+});
+
+describe('notifications de paiement (/push et lecture automatique)', () => {
+  // Faux iPhone : clés de l'appareil, et déchiffrement écrit à part (RFC 8291) pour vérifier celui du serveur
+  const dev = createECDH('prime256v1'); dev.generateKeys(); const auth = randomBytes(16);
+  const post = async (path, body, token = 'id-owner', extra = {}) => { const r = await W(path, { method: 'POST', headers: { Authorization: 'Bearer ' + token, Origin: 'https://bilalakrout12.github.io', 'Content-Type': 'application/json', ...extra }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+  const mac = (k, d) => createHmac('sha256', k).update(d).digest();
+  const open = m => {
+    const b = m.body, salt = b.subarray(0, 16), pub = b.subarray(21, 86), ct = b.subarray(86);
+    const ikm = mac(mac(auth, dev.computeSecret(pub)), Buffer.concat([Buffer.from('WebPush: info\0'), dev.getPublicKey(), pub, Buffer.from([1])]));
+    const prk = mac(salt, ikm), d = createDecipheriv('aes-128-gcm', mac(prk, 'Content-Encoding: aes128gcm\0\x01').subarray(0, 16), mac(prk, 'Content-Encoding: nonce\0\x01').subarray(0, 12));
+    d.setAuthTag(ct.subarray(-16)); const t = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]);
+    assert.equal(t.at(-1), 2); return JSON.parse(t.subarray(0, -1));
+  };
+  const cron = async () => { let p; await worker.scheduled({}, env, { waitUntil: x => { p = x; } }); await p; };
+  const tx = (amount, name, date = new Date().toISOString().slice(0, 10)) => ({ status: 'BOOK', credit_debit_indicator: 'CRDT', transaction_amount: { currency: 'EUR', amount }, booking_date: date, debtor: { name }, remittance_information: ['VIR SEPA'] });
+  const sub = path => ({ endpoint: env.PUSH_TEST_ORIGIN + path, p256dh: dev.getPublicKey().toString('base64url'), auth: auth.toString('base64url') });
+  const take = () => B.state.push.splice(0);
+
+  test('réservé au propriétaire ; adresse d’envoi inconnue refusée', async () => {
+    assert.equal((await post('/push', { action: 'test' }, 'id-member')).status, 401);
+    assert.equal((await post('/push', { action: 'subscribe', subscription: { ...sub('/push/a'), endpoint: 'https://pirate.example/x' } })).status, 502);
+    assert.equal((await post('/push', { action: 'test' })).sent, 0);
+  });
+  test('test : contenu chiffré pour l’appareil, signature VAPID valide', async () => {
+    const { key } = await post('/push', { action: 'key' });
+    assert.equal((await post('/push', { action: 'key' })).key, key, 'clé stable');
+    await post('/push', { action: 'subscribe', subscription: sub('/push/a') });
+    assert.equal((await post('/push', { action: 'test' })).sent, 1);
+    const [m] = take();
+    assert.match(open(m).title, /reçus/);
+    const [, t, k] = /^vapid t=([^,]+), k=(.+)$/.exec(m.headers.authorization), [h, c, s] = t.split('.');
+    assert.equal(k, key);
+    const raw = Buffer.from(key, 'base64url'), jwk = { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') };
+    assert.ok(verify('sha256', Buffer.from(h + '.' + c), { key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(s, 'base64url')));
+    const claims = JSON.parse(Buffer.from(c, 'base64url'));
+    assert.deepEqual([claims.aud, claims.sub], [env.PUSH_TEST_ORIGIN, 'mailto:contact@exemple.fr']);
+  });
+  test('lecture automatique : rien au premier passage, puis une notification par nouveau virement', async () => {
+    await cron(); // banque déconnectée : silencieux
+    assert.equal(take().length, 0);
+    const { url } = await post('/bank', { action: 'connect', bank: "Caisse d'Epargne Côte d'Azur" }); assert.ok(url);
+    await W('/bank/callback?code=bon&state=' + B.state.bank.auth.state);
+    B.state.bank.pages = [[tx('70', 'ANCIEN')]];
+    await cron();
+    assert.equal(take().length, 0, 'virements déjà présents');
+    B.seed('bank_payers/r1', { words: 'durand', clientId: 'c1', clientName: 'x' });
+    B.seed('bank_payers/r2', { words: 'maman', clientId: null, ignore: true });
+    B.state.bank.pages = [[tx('70', 'ANCIEN'), tx('1280.5', 'M PAUL DURAND'), tx('50', 'MAMAN'), tx('99', 'SCI BLEUE')]];
+    await cron();
+    assert.deepEqual(take().map(open).map(x => [x.title, x.body]).sort(), [['1 280,50 € reçus', 'M. DURAND Paul'], ['99,00 € reçus', 'SCI BLEUE · à attribuer à un client']]);
+    await cron();
+    assert.equal(take().length, 0, 'jamais deux fois');
+  });
+  test('reconnexion de la banque : pas de doublon ; rafale regroupée', async () => {
+    await post('/bank', { action: 'connect', bank: "Caisse d'Epargne Côte d'Azur" });
+    await W('/bank/callback?code=bon&state=' + B.state.bank.auth.state);
+    await cron();
+    assert.equal(take().length, 0);
+    B.state.bank.pages = [Array.from({ length: 7 }, (_, i) => tx('10', 'CLIENT ' + i))];
+    await cron();
+    assert.deepEqual(take().map(open).map(x => [x.title, x.body]), [['7 virements reçus', '70,00 € au total']]);
+  });
+  test('utilisateur présent : adresse transmise à la banque ; absente en lecture automatique', async () => {
+    await post('/bank', { action: 'credits' }, 'id-owner', { 'cf-connecting-ip': '1.2.3.4', 'user-agent': 'Tournee' });
+    assert.equal(B.state.bank.psu, '1.2.3.4');
+    await cron();
+    assert.equal(B.state.bank.psu, undefined);
+  });
+  test('autorisation expirée : prévenu une seule fois ; appareil disparu oublié', async () => {
+    B.state.bank.fail = [401, 'EXPIRED_SESSION'];
+    await cron(); await cron();
+    assert.deepEqual(take().map(m => open(m).title), ['Banque déconnectée']);
+    B.state.bank.fail = null;
+    await post('/push', { action: 'unsubscribe', endpoint: sub('/push/a').endpoint });
+    await post('/push', { action: 'subscribe', subscription: sub('/push/gone') });
+    assert.equal((await post('/push', { action: 'test' })).sent, 0);
+    take(); await post('/push', { action: 'test' });
+    assert.equal(take().length, 0);
   });
 });

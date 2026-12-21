@@ -26,7 +26,7 @@ export async function startServer() {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   port = server.address().port;
-  browser = await chromium.launch();
+  browser ??= await chromium.launch();
 }
 
 /** Coupe seulement le serveur (le navigateur reste ouvert) : l'appli n'a plus de réseau */

@@ -148,3 +148,16 @@ describe('modifications venues de Claude ou de l’iPhone', () => {
     assert.equal(db.calls.filter(c => c === 'get_invoice').length, 1);
   });
 });
+
+test('date de paiement : transmise, reprise, et jamais prise pour une modification de contenu', async () => {
+  remote('mac_docs', 'f1', { state: 'paid', paidAt: 1767000000000 });
+  assert.equal((await syncShared(ORG)).refused, 0);
+  assert.deepEqual([db.invoices.get('f1').state, db.invoices.get('f1').paidAt], ['paid', 1767000000000]);
+  assert.equal(cloud.mac_docs.f1.paidAt, 1767000000000);
+  remote('mac_docs', 'f1', { paidAt: 1767100000000 });
+  await syncShared(ORG);
+  assert.equal(db.invoices.get('f1').paidAt, 1767100000000);
+  remote('mac_docs', 'f1', { state: 'sent' });
+  await syncShared(ORG);
+  assert.deepEqual([db.invoices.get('f1').state, db.invoices.get('f1').paidAt], ['sent', null]);
+});
