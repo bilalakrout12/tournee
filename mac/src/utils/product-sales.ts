@@ -16,7 +16,7 @@ export type Product = { name?: string; variants?: { name?: string; cost?: number
 
 export type Totals = { qty: number; sold: number; cost: number; soldKnown: number; unknown: number; margin: number };
 export type ProductRow = Totals & { key: string; name: string; unit: string };
-export type StoreRow = Totals & { key: string; store: string; products: ProductRow[] };
+export type StoreRow = Totals & { key: string; store: string; products: ProductRow[]; months: Totals[] };
 
 export const NO_STORE = "Sans magasin";
 const num = (v: unknown) => (v == null || v === "" || !isFinite(Number(v)) ? null : Number(v));
@@ -65,20 +65,22 @@ export const lineMonthIndex = (l: SaleLine) => {
 export const saleYears = (lines: SaleLine[]) =>
   [...new Set(lines.filter((l) => l.kind === "produit").map(lineYear).filter((y): y is number => !!y))].sort((a, b) => b - a);
 
-/** Résumé d'une année : total, par mois (12 cases), par magasin (avec le détail par produit) */
-export function summarize(lines: SaleLine[], products: Product[], year: number) {
+/** Résumé d'une année, ou d'un seul de ses mois (0 à 11) : total, par mois (12 cases), par magasin (détail par produit et par mois) */
+export function summarize(lines: SaleLine[], products: Product[], year: number, month: number | null = null) {
   const total = emptyTotals();
   const months = Array.from({ length: 12 }, emptyTotals);
   const stores = new Map<string, StoreRow>();
   lines.forEach((line) => {
     if (line.kind !== "produit" || lineYear(line) !== year) return;
+    const mi = lineMonthIndex(line);
+    if (month != null && mi !== month) return;
     const cost = lineCost(line, products);
     addLine(total, line, cost);
-    const mi = lineMonthIndex(line);
     if (mi != null) addLine(months[mi], line, cost);
     const storeName = storeOf(line, products);
-    const store = stores.get(storeName) || { ...emptyTotals(), key: storeName, store: storeName, products: [] };
+    const store = stores.get(storeName) || { ...emptyTotals(), key: storeName, store: storeName, products: [], months: Array.from({ length: 12 }, emptyTotals) };
     addLine(store, line, cost);
+    if (mi != null) addLine(store.months[mi], line, cost);
     const pname = line.label || "Produit";
     let prod = store.products.find((p) => p.name === pname);
     if (!prod) {

@@ -67,3 +67,15 @@ test('année sans vente : tout à zéro', () => {
   assert.deepEqual(s.stores, []);
   assert.equal(marginRate(s.total), null);
 });
+
+test('magasin et mois croisés : dépense d’un magasin sur un mois', () => {
+  const s = summarize(lines, products, 2026), by = n => s.stores.find(x => x.store === n).months;
+  assert.equal(by('DARIC')[11].cost, 27.56);
+  assert.equal(by('DESJOYAUX')[11].cost, 17.6);
+  assert.equal(by('DESJOYAUX')[5].cost, 32.4);
+  assert.deepEqual([by('DARIC')[6].cost, by('DARIC')[6].unknown], [0, 49.5], 'prix d’achat inconnu signalé');
+  for (let m = 0; m < 12; m++) assert.equal(Math.round(s.stores.reduce((n, x) => n + x.months[m].cost, 0) * 100), Math.round(s.months[m].cost * 100));
+  const dec = summarize(lines, products, 2026, 11);
+  assert.deepEqual([dec.total.cost, dec.stores.map(x => [x.store, x.cost])], [45.16, [['DARIC', 27.56], ['DESJOYAUX', 17.6]]]);
+  assert.equal(summarize(lines, products, 2026, 0).total.qty, 0);
+});

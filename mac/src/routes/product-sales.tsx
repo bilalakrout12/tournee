@@ -29,6 +29,17 @@ const MarginCell = ({ t }: { t: Totals }) =>
     </Text>
   );
 
+/** Dépense chez un magasin : prix d'achat pro ; « ? » pour ce dont le prix d'achat est inconnu */
+const CostCell = ({ t }: { t: Totals }) =>
+  t.qty === 0 ? (
+    <Text type="secondary">–</Text>
+  ) : (
+    <span title={t.unknown > 0 ? `${eur(t.unknown)} de ventes sans prix d'achat, non comptées` : undefined}>
+      {t.soldKnown || !t.unknown ? eur(t.cost) : ""}
+      {t.unknown > 0 && <Text type="warning"> {t.soldKnown ? "+ ?" : "?"}</Text>}
+    </span>
+  );
+
 const numberCols = <T extends Totals>() => [
   { title: "Quantité", dataIndex: "qty", align: "right" as const, render: (v: number) => qtyFmt(v) },
   { title: "Chiffre", dataIndex: "sold", align: "right" as const, render: (v: number) => eur(v) },
@@ -43,6 +54,7 @@ const ProductSales = () => {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [year, setYear] = useState<number>(new Date().getFullYear());
+  const [month, setMonth] = useState<number | null>(null); // null : toute l'année
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,8 +92,10 @@ const ProductSales = () => {
     const now = new Date().getFullYear();
     return ys.includes(now) ? ys : [now, ...ys];
   }, [lines]);
-  const data = useMemo(() => summarize(lines || [], products, year), [lines, products, year]);
-  const monthRows = data.months.map((t, i) => ({ ...t, key: String(i), month: MONTHS[i] })).filter((r) => r.qty > 0);
+  const whole = useMemo(() => summarize(lines || [], products, year), [lines, products, year]);
+  const data = useMemo(() => (month == null ? whole : summarize(lines || [], products, year, month)), [whole, lines, products, year, month]);
+  const period = month == null ? String(year) : `${MONTHS[month].toLowerCase()} ${year}`;
+  const monthRows = whole.months.map((t, i) => ({ ...t, key: String(i), index: i, month: MONTHS[i] })).filter((r) => r.qty > 0);
 
   return (
     <div>
@@ -91,6 +105,14 @@ const ProductSales = () => {
         </Title>
         <Space>
           <Select value={year} onChange={setYear} options={years.map((y) => ({ value: y, label: String(y) }))} style={{ width: 110 }} />
+          <Select
+            aria-label="Mois"
+            value={month ?? -1}
+            onChange={(m) => setMonth(m < 0 ? null : m)}
+            options={[{ value: -1, label: "Toute l’année" }, ...MONTHS.map((label, value) => ({ value, label }))]}
+            listHeight={400}
+            style={{ width: 150 }}
+          />
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading} disabled={!ready}>
             Actualiser
           </Button>
@@ -134,18 +156,58 @@ const ProductSales = () => {
         />
       )}
 
-      {lines && data.total.qty === 0 ? (
+      {lines && whole.total.qty === 0 ? (
         <Card>
           <Empty description={`Aucun produit facturé en ${year}.`} />
         </Card>
       ) : (
         <Space direction="vertical" size={16} style={{ width: "100%" }}>
-          <Card title="Par magasin" bodyStyle={{ padding: 0 }}>
+          <Card title={`Dépensé par magasin et par mois, ${year}`} bodyStyle={{ padding: 0 }}>
+            <Table
+              size="middle"
+              pagination={false}
+              loading={!lines && loading}
+              scroll={{ x: "max-content" }}
+              dataSource={monthRows}
+              columns={[
+                {
+                  title: "Mois",
+                  dataIndex: "month",
+                  render: (v: string, r) => (
+                    <Button type="link" style={{ padding: 0, height: "auto" }} onClick={() => setMonth(r.index)}>
+                      {v}
+                    </Button>
+                  ),
+                },
+                ...whole.stores.map((s) => ({
+                  title: s.store,
+                  key: s.key,
+                  align: "right" as const,
+                  render: (_: unknown, r: (typeof monthRows)[number]) => <CostCell t={s.months[r.index]} />,
+                })),
+                { title: "Total", key: "total", align: "right" as const, render: (_: unknown, r) => <CostCell t={r} /> },
+              ]}
+              summary={() =>
+                monthRows.length ? (
+                  <Table.Summary.Row style={{ fontWeight: 600 }}>
+                    <Table.Summary.Cell index={0}>Total {year}</Table.Summary.Cell>
+                    {[...whole.stores, whole.total].map((t, i) => (
+                      <Table.Summary.Cell key={i} index={i + 1} align="right">
+                        <CostCell t={t} />
+                      </Table.Summary.Cell>
+                    ))}
+                  </Table.Summary.Row>
+                ) : null
+              }
+            />
+          </Card>
+          <Card title={`Par magasin, ${period}`} bodyStyle={{ padding: 0 }}>
             <Table<StoreRow>
               size="middle"
               pagination={false}
               loading={!lines && loading}
               dataSource={data.stores}
+              locale={{ emptyText: `Aucun produit facturé en ${period}.` }}
               columns={[{ title: "Magasin", dataIndex: "store", render: (v: string) => <Text strong>{v}</Text> }, ...numberCols<StoreRow>()]}
               expandable={{
                 expandedRowRender: (s) => (
@@ -162,7 +224,7 @@ const ProductSales = () => {
               }}
             />
           </Card>
-          <Card title="Par mois" bodyStyle={{ padding: 0 }}>
+          <Card title={`Par mois, ${year}`} bodyStyle={{ padding: 0 }}>
             <Table
               size="middle"
               pagination={false}
@@ -176,19 +238,19 @@ const ProductSales = () => {
                       <Text strong>Total {year}</Text>
                     </Table.Summary.Cell>
                     <Table.Summary.Cell index={1} align="right">
-                      <Text strong>{qtyFmt(data.total.qty)}</Text>
+                      <Text strong>{qtyFmt(whole.total.qty)}</Text>
                     </Table.Summary.Cell>
                     <Table.Summary.Cell index={2} align="right">
-                      <Text strong>{eur(data.total.sold)}</Text>
+                      <Text strong>{eur(whole.total.sold)}</Text>
                     </Table.Summary.Cell>
                     <Table.Summary.Cell index={3} align="right">
-                      <Text strong>{data.total.soldKnown ? eur(data.total.cost) : "–"}</Text>
+                      <Text strong>{whole.total.soldKnown ? eur(whole.total.cost) : "–"}</Text>
                     </Table.Summary.Cell>
                     <Table.Summary.Cell index={4} align="right">
-                      <MarginCell t={data.total} />
+                      <MarginCell t={whole.total} />
                     </Table.Summary.Cell>
                     <Table.Summary.Cell index={5} align="right">
-                      <Text strong>{pct(data.total)}</Text>
+                      <Text strong>{pct(whole.total)}</Text>
                     </Table.Summary.Cell>
                   </Table.Summary.Row>
                 ) : null
@@ -196,7 +258,7 @@ const ProductSales = () => {
             />
           </Card>
           <Text type="secondary">
-            Quantité en conditionnements (seaux, bidons, sacs). Le prix d’achat pro reste pour toi : il n’apparaît ni sur les factures, ni dans les exports.
+            Dépensé = prix d’achat pro des produits facturés à tes clients : le stock acheté et pas encore facturé n’est pas compté. Quantité en conditionnements (seaux, bidons, sacs). Le prix d’achat pro reste pour toi : il n’apparaît ni sur les factures, ni dans les exports.
           </Text>
         </Space>
       )}
