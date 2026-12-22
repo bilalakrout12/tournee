@@ -52,10 +52,19 @@ describe('rapprochement', () => {
   test('mensualités identiques : le premier virement solde la plus ancienne', () => {
     assert.deepEqual(run([cr('b', 28000, 'JAMES', '2027-06-20'), cr('a', 28000, 'JAMES', '2027-06-04')], [inv('05', 'c2', 28000), inv('04', 'c2', 28000, '2027-04-30')]), [['a', 'c2', 'exact', '04'], ['b', 'c2', 'exact', '05']]);
   });
+  test('facture déjà payée sans date : reconnue avant la facture suivante encore en attente (cas réel, décembre 2026)', () => {
+    const oct = inv('628', 'c2', 28000, '2026-11-03', { state: 'paid' }), sept = inv('617', 'c2', 28000, '2026-10-06', { state: 'paid' }), nov = inv('638', 'c2', 11400, '2026-11-30');
+    assert.deepEqual(run([cr('a', 28000, 'JAMES', '2026-12-01')], [nov, oct, sept]), [['a', 'c2', 'exact', '628']]);
+    // Même montant tous les mois : le virement suivant solde la facture en attente
+    assert.deepEqual(run([cr('b', 28000, 'JAMES', '2026-12-20'), cr('a', 28000, 'JAMES', '2026-12-01')], [{ ...nov, total: 28000 }, oct]), [['a', 'c2', 'exact', '628'], ['b', 'c2', 'exact', '638']]);
+    // Date déjà connue, ou facture payée trop ancienne : elle ne compte plus
+    assert.deepEqual(run([cr('a', 28000, 'JAMES', '2026-12-01')], [nov, { ...oct, paidAt: 1 }]), [['a', 'c2', 'differs', '638']]);
+    assert.deepEqual(run([cr('a', 28000, 'JAMES', '2026-12-20')], [sept]), []);
+  });
   test('montant différent signalé ; déjà traité, antérieur, brouillon, payée ou devis ignorés', () => {
     assert.deepEqual(run([cr('a', 20000, 'JAMES')], [inv('01', 'c2', 28000)]), [['a', 'c2', 'differs', '01']]);
     assert.deepEqual(run([cr('a', 28000, 'JAMES')], [inv('01', 'c2', 28000)], ['a']), []);
     assert.deepEqual(run([cr('a', 28000, 'JAMES', '2027-05-02')], [inv('01', 'c2', 28000)]), []);
-    assert.deepEqual(run([cr('a', 28000, 'JAMES')], [...['draft', 'paid', 'void'].map((state, i) => inv('0' + i, 'c2', 28000, '2027-05-31', { state })), inv('9', 'c2', 28000, '2027-05-31', { kind: 'quote' })]), []);
+    assert.deepEqual(run([cr('a', 28000, 'JAMES')], [...['draft', 'paid', 'void'].map((state, i) => inv('0' + i, 'c2', 28000, '2027-05-31', { state, paidAt: 1 })), inv('9', 'c2', 28000, '2027-05-31', { kind: 'quote' })]), []);
   });
 });

@@ -10,7 +10,7 @@ import dayjs from "dayjs";
 
 import { clientsAtom, setClientsAtom } from "src/atoms/client";
 import { organizationAtom, organizationIdAtom } from "src/atoms/organization";
-import { isOpen, matchCredits, payerOf, suggestClient, unknownPayers, type Credit, type Payer, type Proposal, type Unknown } from "src/utils/bank";
+import { candidates, isOpen, isUndated, matchCredits, payerOf, suggestClient, sumOf, unknownPayers, type Credit, type Payer, type Proposal, type Unknown } from "src/utils/bank";
 import {
   bankConnect,
   bankCredits,
@@ -51,6 +51,7 @@ const Payments = () => {
   const [used, setUsed] = useState<Set<string>>(new Set());
   const [payers, setPayers] = useState<Payer[]>([]);
   const [draft, setDraft] = useState<Record<string, { words?: string; clientId?: string }>>({});
+  const [picks, setPicks] = useState<Record<string, string[]>>({}); // factures choisies à la main, par virement
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const reading = useRef(false);
@@ -122,7 +123,17 @@ const Payments = () => {
   const rules = useMemo(() => payers.filter((p) => p.ignore || clients.some((c: any) => c.id === p.clientId)), [payers, clients]);
   const open = useMemo(() => invoices.filter(isOpen), [invoices]);
   const connected = !!status?.connected;
-  const proposals = useMemo(() => (connected ? matchCredits(credits, open, used, rules) : []), [connected, credits, open, used, rules]);
+  const matched = useMemo(() => (connected ? matchCredits(credits, invoices, used, rules) : []), [connected, credits, invoices, used, rules]);
+  const proposals = useMemo(
+    () =>
+      matched.map((p): Proposal => {
+        const pick = picks[p.credit.id];
+        if (!pick) return p;
+        const list = candidates(p.credit, p.clientId, invoices).filter((i) => pick.includes(i.id));
+        return { ...p, invoices: list, level: sumOf(list) === p.credit.amount ? "exact" : "differs" };
+      }),
+    [matched, picks, invoices],
+  );
   const unknown = useMemo(() => (connected && clients.length ? unknownPayers(credits, rules) : []), [connected, credits, rules, clients]);
   const paid = useMemo(
     () => invoices.filter((i) => i.state === "paid").sort((a, b) => (a.paidAt ? 1 : 0) - (b.paidAt ? 1 : 0) || (b.paidAt || b.date) - (a.paidAt || a.date)),
@@ -150,7 +161,8 @@ const Payments = () => {
       for (const i of p.invoices) await invoke("update_invoice_state", { invoiceId: i.id, state: "paid", paidAt });
       await markUsed(p, p.invoices.map((i) => i.id));
       await refreshInvoices();
-      message.success(p.invoices.length > 1 ? `${p.invoices.length} factures payées` : `Facture ${p.invoices[0].number} payée`);
+      if (p.invoices.every(isUndated)) message.success(`Payée le ${shortDate(p.credit.date)} : date enregistrée`);
+      else message.success(p.invoices.length > 1 ? `${p.invoices.length} factures payées` : `Facture ${p.invoices[0].number} payée`);
     });
   const ignore = (p: Proposal) => act(p.credit.id, () => markUsed(p, []));
   const setPaidAt = (invoice: any, paidAt: number) =>
@@ -253,15 +265,30 @@ const Payments = () => {
                   { title: "Reçu", align: "right", width: 120, render: (_, p) => <Text strong>{money(p.credit.amount)}</Text> },
                   {
                     title: "Facture",
-                    render: (_, p) =>
-                      p.invoices.map((i) => (
+                    render: (_, p) => {
+                      const list = candidates(p.credit, p.clientId, invoices);
+                      if (list.length > 1)
+                        return (
+                          <Select
+                            mode="multiple"
+                            aria-label="Facture réglée"
+                            style={{ width: "100%", minWidth: 210 }}
+                            placeholder="Choisir la facture"
+                            optionFilterProp="label"
+                            value={p.invoices.map((i) => i.id)}
+                            onChange={(ids) => setPicks((all) => ({ ...all, [p.credit.id]: ids }))}
+                            options={list.map((i) => ({ value: i.id, label: `${i.number} · ${money(i.total)} · ${dayjs(i.date).format("DD/MM")}${isUndated(i) ? " · payée" : ""}` }))}
+                          />
+                        );
+                      return p.invoices.map((i) => (
                         <div key={i.id}>
                           <Link to={`/invoices/${i.id}`}>{i.number}</Link>
-                          {(p.level === "differs" || p.invoices.length > 1) && ` · ${money(i.total)}`}
+                          {p.level === "differs" && ` · ${money(i.total)}`}
                         </div>
-                      )),
+                      ));
+                    },
                   },
-                  { title: "", width: 160, render: (_, p) => (p.level === "differs" ? <Tag color="red">Montant différent</Tag> : <Tag color="green">Montant exact</Tag>) },
+                  { title: "", width: 160, render: (_, p) => (p.level === "differs" ? <Tag color="red">Montant différent</Tag> : p.invoices.every(isUndated) ? <Tag color="blue">Déjà payée, sans date</Tag> : <Tag color="green">Montant exact</Tag>) },
                   {
                     title: "",
                     align: "right",
@@ -269,7 +296,7 @@ const Payments = () => {
                       <Space>
                         {p.level === "exact" && (
                           <Button type="primary" icon={<CheckOutlined />} loading={busy === p.credit.id} onClick={() => accept(p)}>
-                            Payée
+                            {p.invoices.every(isUndated) ? "Enregistrer la date" : "Payée"}
                           </Button>
                         )}
                         <Button type="text" onClick={() => ignore(p)}>

@@ -13,6 +13,7 @@ export type OpenInvoice = {
   dueDate: number | null;
   total: number; // centimes
   state: string;
+  paidAt?: number | null;
 };
 /** exact : le montant solde une ou plusieurs factures ; differs : client connu, montant différent */
 export type Proposal = { credit: Credit; clientId: string; invoices: OpenInvoice[]; level: "exact" | "differs" };
@@ -20,6 +21,9 @@ export type Proposal = { credit: Credit; clientId: string; invoices: OpenInvoice
 export type Payer = { id: string; words: string; clientId: string | null; clientName?: string; ignore?: boolean };
 
 export const isOpen = (i: any) => (i.kind || "invoice") === "invoice" && (i.state === "sent" || i.state === "overdue") && Number(i.total) > 0;
+
+/** Déjà marquée payée, mais sans date : un virement reçu peut encore la renseigner */
+export const isUndated = (i: any) => (i.kind || "invoice") === "invoice" && i.state === "paid" && !i.paidAt && Number(i.total) > 0;
 
 const DAY = 864e5;
 const NOISE = new Set(["et", "les", "des", "famille", "succession", "indivision", "sas", "sasu", "sarl", "sci", "host", "test", "monsieur", "madame"]);
@@ -91,14 +95,19 @@ export const unknownPayers = (credits: Credit[], rules: Payer[]): Unknown[] => {
   return [...by.values()];
 };
 
-/** Virements des payeurs attribués, rapprochés des factures en attente de leur client */
+/** Factures qu'un virement peut régler, la plus récente d'abord. Une facture d'entretien est datée du dernier jour du mois : on tolère un règlement un peu en avance */
+export const candidates = (credit: Credit, clientId: string, invoices: OpenInvoice[]): OpenInvoice[] =>
+  invoices
+    .filter((i) => i.clientId === clientId && (isOpen(i) || isUndated(i)) && new Date(credit.date).getTime() >= i.date - 7 * DAY)
+    .sort((a, b) => b.date - a.date);
+export const sumOf = (list: OpenInvoice[]) => list.reduce((s, i) => s + i.total, 0);
+
+/** Virements des payeurs attribués, rapprochés des factures de leur client : en attente, ou déjà payées sans date */
 export const matchCredits = (credits: Credit[], invoices: OpenInvoice[], used: Set<string>, rules: Payer[]): Proposal[] => {
-  const free = new Map(invoices.filter(isOpen).map((i) => [i.id, i]));
+  const free = new Map(invoices.map((i) => [i.id, i]));
   const out: Proposal[] = [];
   const rest: { c: Credit; clientId: string }[] = [];
-  // Une facture d'entretien est datée du dernier jour du mois : on tolère un règlement un peu en avance
-  const eligible = (c: Credit, clientId: string) =>
-    [...free.values()].filter((i) => i.clientId === clientId && new Date(c.date).getTime() >= i.date - 7 * DAY);
+  const eligible = (c: Credit, clientId: string) => candidates(c, clientId, [...free.values()]);
   // Du plus ancien au plus récent : le premier virement solde la première facture
   for (const c of credits.filter((x) => !used.has(x.id)).sort((a, b) => a.date.localeCompare(b.date))) {
     const clientId = payerOf(c, rules)?.clientId;
@@ -106,7 +115,9 @@ export const matchCredits = (credits: Credit[], invoices: OpenInvoice[], used: S
     const list = eligible(c, clientId);
     const glued = compact(`${c.from} ${c.text}`);
     const numbered = list.filter((i) => compact(i.number).length >= 5 && glued.includes(compact(i.number)));
-    const set = numbered.length && numbered.reduce((s, i) => s + i.total, 0) === c.amount ? numbered : exactSet(list, c.amount);
+    // Une facture récente déjà marquée payée a forcément été réglée avant celles qui attendent encore
+    const settled = list.find((i) => isUndated(i) && i.total === c.amount && new Date(c.date).getTime() - i.date <= 60 * DAY);
+    const set = numbered.length && sumOf(numbered) === c.amount ? numbered : settled ? [settled] : exactSet(list.filter(isOpen), c.amount);
     if (!set) {
       rest.push({ c, clientId });
       continue;
@@ -115,7 +126,7 @@ export const matchCredits = (credits: Credit[], invoices: OpenInvoice[], used: S
     set.forEach((i) => free.delete(i.id));
   }
   for (const { c, clientId } of rest) {
-    const list = eligible(c, clientId);
+    const list = eligible(c, clientId).filter(isOpen);
     if (list.length) out.push({ credit: c, clientId, invoices: list, level: "differs" });
   }
   return out.sort((a, b) => b.credit.date.localeCompare(a.credit.date));
