@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths: ["mac/**", ".github/workflows/mac.yml"]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Machine de construction (macos-15-intel si les autres sont saturées)
+        default: macos-latest
 
 permissions:
   contents: write
@@ -15,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     defaults:
       run:
         working-directory: mac
