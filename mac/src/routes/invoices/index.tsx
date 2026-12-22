@@ -38,6 +38,7 @@ import {
   type DocumentKind,
 } from "src/atoms/invoice";
 import { organizationAtom } from "src/atoms/organization";
+import { quoteModeOf } from "src/utils/quote";
 import { getFormattedNumber } from "src/utils/currencies";
 import { useDateFormatter } from "src/utils/date";
 import InvoiceStateSelect from "src/components/invoices/state-select";
@@ -243,7 +244,7 @@ const Invoices = ({ kind = "invoice" }: { kind?: DocumentKind }) => {
           sorter={(a: any, b: any) => a.total - b.total}
           render={(total, invoice: any) =>
             `${getFormattedNumber(total, invoice.currency, i18n.locale, organization)}${
-              isQuote && invoice.quoteDetails ? " / passage" : ""
+              isQuote && invoice.quoteDetails && quoteModeOf(invoice.quoteDetails) === "maintenance" ? " / passage" : ""
             }`
           }
         />
