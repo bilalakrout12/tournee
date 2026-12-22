@@ -115,8 +115,10 @@ export const matchCredits = (credits: Credit[], invoices: OpenInvoice[], used: S
     const list = eligible(c, clientId);
     const glued = compact(`${c.from} ${c.text}`);
     const numbered = list.filter((i) => compact(i.number).length >= 5 && glued.includes(compact(i.number)));
-    // Une facture récente déjà marquée payée a forcément été réglée avant celles qui attendent encore
-    const settled = list.find((i) => isUndated(i) && i.total === c.amount && new Date(c.date).getTime() - i.date <= 60 * DAY);
+    // Une facture récente déjà marquée payée a forcément été réglée avant celles qui attendent encore :
+    // la plus ancienne d'abord, et jamais par un virement antérieur à son émission
+    const at = new Date(c.date).getTime();
+    const settled = list.filter((i) => isUndated(i) && i.total === c.amount && at + DAY >= i.date && at - i.date <= 60 * DAY).pop();
     const set = numbered.length && sumOf(numbered) === c.amount ? numbered : settled ? [settled] : exactSet(list.filter(isOpen), c.amount);
     if (!set) {
       rest.push({ c, clientId });

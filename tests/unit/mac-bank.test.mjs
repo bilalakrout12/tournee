@@ -54,7 +54,10 @@ describe('rapprochement', () => {
   });
   test('facture déjà payée sans date : reconnue avant la facture suivante encore en attente (cas réel, décembre 2026)', () => {
     const oct = inv('628', 'c2', 28000, '2026-11-03', { state: 'paid' }), sept = inv('617', 'c2', 28000, '2026-10-06', { state: 'paid' }), nov = inv('638', 'c2', 11400, '2026-11-30');
-    assert.deepEqual(run([cr('a', 28000, 'JAMES', '2026-12-01')], [nov, oct, sept]), [['a', 'c2', 'exact', '628']]);
+    assert.deepEqual(run([cr('b', 28000, 'JAMES', '2026-12-01'), cr('a', 28000, 'JAMES', '2026-11-02')], [nov, oct, sept]), [['a', 'c2', 'exact', '617'], ['b', 'c2', 'exact', '628']]);
+    // Jamais avant l'émission ; le jour même, oui
+    assert.deepEqual(run([cr('a', 28000, 'JAMES', '2026-11-02')], [oct]), []);
+    assert.deepEqual(run([cr('a', 28000, 'JAMES', '2026-11-03')], [oct]), [['a', 'c2', 'exact', '628']]);
     // Même montant tous les mois : le virement suivant solde la facture en attente
     assert.deepEqual(run([cr('b', 28000, 'JAMES', '2026-12-20'), cr('a', 28000, 'JAMES', '2026-12-01')], [{ ...nov, total: 28000 }, oct]), [['a', 'c2', 'exact', '628'], ['b', 'c2', 'exact', '638']]);
     // Date déjà connue, ou facture payée trop ancienne : elle ne compte plus
