@@ -275,6 +275,48 @@ describe('fréquences et planification de la semaine', () => {
     assert.equal(L.planWeek('2026-06-08', [p], [], ST).length, 1);
     assert.deepEqual(L.planWeek('2026-06-15', [p], [{ poolId: 'a', date: '2026-06-09', type: 'entretien' }], ST), []);
   });
+  test('1 par mois : un mois après le dernier entretien, les ponctuels ne comptent pas', () => {
+    const p = pool('a', { freqByMonth: Array(12).fill(0.25), prefDays: [3] }), s = (date, x) => ({ poolId: 'a', date, type: 'entretien', status: 'fait', ...x });
+    const w = (mon, stops) => L.planWeek(mon, [p], stops, ST).map(x => x.date);
+    const base = [s('2026-12-05'), s('2026-12-20', { type: 'ponctuel' })];
+    assert.deepEqual(w('2026-12-28', base), []);
+    assert.deepEqual(w('2027-01-04', base), ['2027-01-05']);
+    assert.deepEqual(w('2027-01-04', [...base, s('2027-01-12', { status: 'prevu' })]), [], 'déjà prévu plus tard : pas de doublon');
+    assert.equal(w('2027-01-11', base).length, 1, 'semaine manquée : rattrapée');
+  });
+  test('toutes les 2 semaines : 14 jours après le dernier entretien, quelle que soit la parité', () => {
+    for (const parity of [0, 1]) {
+      const p = pool('a', { freqByMonth: Array(12).fill(0.5), parity }), stops = [{ poolId: 'a', date: '2026-12-03', type: 'entretien', status: 'fait' }];
+      assert.deepEqual(L.planWeek('2026-12-07', [p], stops, ST), []);
+      assert.deepEqual(L.planWeek('2026-12-14', [p], stops, ST).map(x => x.date), ['2026-12-17']);
+    }
+  });
+  test('changement de rythme : retour à la semaine choisie sur la fiche', () => {
+    const f = Array(12).fill(1); f[11] = 0.25;
+    const p = pool('a', { freqByMonth: f, monthWeek: 3 }), stops = [{ poolId: 'a', date: '2026-11-26', type: 'entretien' }];
+    assert.deepEqual(L.planWeek('2026-12-07', [p], stops, ST), []);
+    assert.equal(L.planWeek('2026-12-14', [p], stops, ST).length, 1);
+  });
+  test('nextDue : fins de mois et passage d’année', () => {
+    assert.deepEqual([L.nextDue('2026-12-05', 0.25), L.nextDue('2027-01-31', 0.25), L.nextDue('2028-01-31', 0.25), L.nextDue('2026-12-23', 0.5)], ['2027-01-05', '2027-02-28', '2028-02-29', '2027-01-06']);
+  });
+  test('followUps : décalage reporté sur la suite, au mois et aux 2 semaines seulement', () => {
+    const st = { ...ST, workDays: [1, 2, 3, 4, 5, 6] }, A = { id: 'x', poolId: 'a', date: '2026-12-02', type: 'entretien', status: 'prevu' };
+    const go = (f, stop, date, rest = [], min) => L.followUps(stop, date, pool('a', { freqByMonth: Array(12).fill(f) }), [stop, ...rest], st, min);
+    const n = (id, date, x) => ({ id, poolId: 'a', date, type: 'entretien', status: 'prevu', ...x });
+    assert.deepEqual(go(0.25, A, '2026-12-05'), [{ date: '2027-01-05', due: '2027-01-05' }], 'créé');
+    assert.deepEqual(go(0.25, A, '2026-12-05', [n('y', '2027-01-02')]), [{ id: 'y', date: '2027-01-05', due: '2027-01-05' }], 'recalé');
+    assert.deepEqual(go(0.5, A, '2026-12-04', [n('y', '2026-12-16'), n('z', '2026-12-30')]).map(x => [x.id, x.date]), [['y', '2026-12-18'], ['z', '2027-01-01']]);
+    assert.deepEqual(go(1, A, '2026-12-05', [n('y', '2026-12-09')]), [], 'hebdomadaire : rien ne bouge');
+    assert.deepEqual(go(2, A, '2026-12-05'), []);
+    assert.deepEqual(go(0.25, { ...A, type: 'ponctuel' }, '2026-12-05', [n('y', '2027-01-02')]), [], 'ponctuel déplacé : rien ne bouge');
+    assert.deepEqual(go(0.25, A, '2026-12-05', [n('p', '2026-12-28', { type: 'ponctuel' })]).map(x => x.id), [undefined], 'ponctuel suivant : ni déplacé, ni pris pour le suivant');
+    assert.deepEqual(go(0.25, A, '2026-12-05', [n('y', '2026-12-20', { status: 'fait' })]), [], 'un entretien fait depuis : rien');
+    assert.deepEqual(go(0.25, A, '2026-12-02'), [], 'même date : rien');
+    // Dimanche non travaillé : le lundi, sans décaler le rythme des mois suivants
+    assert.deepEqual(go(0.25, A, '2026-12-10'), [{ date: '2027-01-11', due: '2027-01-10' }]);
+    assert.deepEqual(L.planWeek('2027-02-08', [pool('a', { freqByMonth: Array(12).fill(0.25) })], [n('y', '2027-01-11', { due: '2027-01-10' })], st).map(x => x.date), ['2027-02-10']);
+  });
   test('fiches inactives, fréquence nulle et date minimale', () => {
     assert.deepEqual(L.planWeek(MON, [pool('a', { active: false }), pool('b', { freqByMonth: Array(12).fill(0) })], [], ST), []);
     const out = L.planWeek(MON, [pool('a')], [], ST, '2026-06-11');

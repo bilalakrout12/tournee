@@ -141,6 +141,46 @@ describe('journée : passage validé', () => {
   });
 });
 
+describe('rythme des passages', () => {
+  test('décaler un entretien au mois recale le suivant ; hebdomadaire et ponctuel ne changent rien', async () => {
+    const app = await openApp();
+    const day = await app.T(T => T.today()), add = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+    const from = add(day, 3), to = add(day, 5), far = add(day, 33);
+    await app.remote('settings/main', { workDays: [1, 2, 3, 4, 5, 6, 7] });
+    const pool = (name, f) => ({ active: true, name, freqByMonth: Array(12).fill(f), duration: 40, createdAt: 1 });
+    const stop = (poolId, date, x) => ({ poolId, date, type: 'entretien', status: 'prevu', order: 0, createdAt: 1, ...x });
+    await app.remote('pools/pm', pool('M. MOIS', 0.25));
+    await app.remote('pools/ph', pool('M. HEBDO', 1));
+    await app.remote('stops/m1', stop('pm', from));
+    await app.remote('stops/mp', stop('pm', add(day, 10), { type: 'ponctuel', label: 'Dépannage' }));
+    await app.remote('stops/h1', stop('ph', from));
+    await app.remote('stops/h2', stop('ph', far));
+    await app.page.waitForFunction(() => window.__T.S.stops.h2 && window.__T.S.pools.ph && (window.__T.settings().workDays || []).length === 7);
+    const move = async (id, date) => {
+      await app.T((T, i) => T.openStop(i), id);
+      await app.page.fill('.sheet #mv-date', date);
+      await app.page.click('.sheet [data-v=move-date]');
+      await app.page.waitForFunction(([i, d]) => window.__T.S.stops[i].date === d, [id, date]);
+    };
+    const cares = () => app.page.evaluate(() => Object.values(window.__T.S.stops).filter(s => s.poolId === 'pm' && s.type === 'entretien').map(s => s.date).sort());
+    const plusMonth = d => app.page.evaluate(x => window.L.nextDue(x, 0.25), d);
+    await move('m1', to);
+    await app.page.waitForFunction(() => Object.values(window.__T.S.stops).filter(s => s.poolId === 'pm' && s.type === 'entretien').length === 2);
+    assert.deepEqual(await cares(), [to, await plusMonth(to)], 'suivant créé un mois après');
+    await move('m1', from);
+    const back = await plusMonth(from);
+    await app.page.waitForFunction(d => Object.values(window.__T.S.stops).some(s => s.poolId === 'pm' && s.date === d), back);
+    assert.deepEqual(await cares(), [from, back], 'suivant recalé, pas doublé');
+    await move('mp', add(day, 12));
+    await move('h1', to);
+    await app.page.waitForTimeout(200);
+    assert.deepEqual(await cares(), [from, back], 'ponctuel déplacé : rythme inchangé');
+    assert.deepEqual(await app.page.evaluate(() => Object.values(window.__T.S.stops).filter(s => s.poolId === 'ph').map(s => s.date).sort()), [to, far], 'hebdomadaire inchangé');
+    noErrors(app);
+    await app.close();
+  });
+});
+
 describe('pauses', () => {
   test('ajout d’une pause : décale la suite, pas comptée comme passage ni dans la durée', async () => {
     const app = await openApp();

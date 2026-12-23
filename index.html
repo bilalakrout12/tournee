@@ -838,6 +838,40 @@ window.L = (() => {
     const size = +prod.packSize;
     return { qty: round(x, 2), unit: prod.packUnit || '', packs: size > 0 ? Math.max(1, Math.ceil(x / size - 1e-9)) : null };
   }
+  /* ----- Rythme « 1 par mois » et « 1 toutes les 2 semaines » : le passage suivant se compte depuis le précédent -----
+     L’hebdomadaire n’est pas concerné : il garde ses jours habituels. Les interventions ponctuelles ne comptent jamais. */
+  const isCare = s => !!s.poolId && s.type !== 'ponctuel' && s.type !== 'pause';
+  const nextDue = (d, f) => {
+    if (f >= 0.5) return addDays(d, 14);
+    const m = addMonths(ym(d), 1), [y, mo] = m.split('-').map(Number);
+    return `${m}-${pad(Math.min(Number(d.slice(8)), new Date(y, mo, 0).getDate()))}`; // 31 janvier → 28 février
+  };
+  /** Jour de tournée le plus proche (le suivant à égalité) */
+  const workDay = (d, st) => {
+    const work = (st.workDays || [1, 2, 3, 4, 5, 6]).map(Number);
+    if (work.length) for (let i = 0; i < 7; i++) for (const x of [addDays(d, i), addDays(d, -i)]) if (work.includes(dow(x))) return x;
+    return d;
+  };
+  /** Date qui sert de repère : « due » (date théorique) si l’appli a seulement évité un jour non travaillé, sinon la date du passage */
+  const rhythmBase = (s, st) => s.due && workDay(s.due, st) === s.date ? s.due : s.date;
+  /** Un entretien passe à `date` : passages suivants à recaler ({ id, date, due }) ou, s’il n’y en a pas, à créer ({ date, due }) */
+  function followUps(stop, date, pool, allStops, st, minDate) {
+    if (!pool || !isCare(stop) || date === stop.date) return [];
+    const others = allStops.filter(s => s.id !== stop.id && s.poolId === stop.poolId && isCare(s) && s.date > stop.date);
+    if (others.some(s => s.status === 'fait')) return [];
+    const next = others.sort((a, b) => a.date.localeCompare(b.date)), out = [];
+    let base = date;
+    for (let i = 0; i < Math.max(1, next.length); i++) {
+      const f = freqFor(pool, base);
+      if (!(f > 0 && f < 1)) break;
+      const due = nextDue(base, f), d = workDay(due, st);
+      if (freqFor(pool, due) !== f || (minDate && d < minDate)) break; // changement de rythme : on ne touche à rien
+      if (!next[i]) out.push({ date: d, due });
+      else if (next[i].date !== d) out.push({ id: next[i].id, date: d, due });
+      base = due;
+    }
+    return out;
+  }
   function planWeek(mon, pools, allStops, st, minDate) {
     const days = weekDays(mon), mid = days[3], wk = isoWeek(mon), midMonth = ym(mid);
     const weekStops = allStops.filter(s => days.includes(s.date));
@@ -849,7 +883,16 @@ window.L = (() => {
       const f = freqFor(p, mid);
       if (f <= 0) continue;
       let n, monthly = false;
-      if (f < 0.5) {
+      const care = f < 1 ? allStops.filter(s => s.poolId === p.id && isCare(s)) : [];
+      const last = care.filter(s => s.date < days[0]).reduce((a, s) => !a || s.date > a.date ? s : a, null);
+      const due = last && freqFor(p, last.date) === f ? nextDue(rhythmBase(last, st), f) : null;
+      if (due && nextDue(due, f) >= days[0]) {
+        const d = workDay(due, st), limit = nextDue(due, f);
+        if (d > days[6] || care.some(s => s.date >= days[0] && s.date < limit)) continue;
+        if (d >= days[0] && (!minDate || d >= minDate)) { out.push({ poolId: p.id, date: d, due, type: 'entretien', priority: false, status: 'prevu' }); load[d]++; continue; }
+        n = 1; // en retard : placé dès cette semaine
+      }
+      else if (f < 0.5) {
         monthly = true;
         if (weekOfMonth(mid) < (Number(p.monthWeek) || 1)) continue;
         if (allStops.some(s => s.poolId === p.id && s.type !== 'ponctuel' && ym(s.date) === midMonth)) continue;
@@ -960,7 +1003,7 @@ window.L = (() => {
     const t = new Date(dt.getFullYear(), dt.getMonth() - Math.min(...back), 1);
     return `${t.getFullYear()}-${pad(t.getMonth() + 1)}`;
   }
-  return { invoiceMonth, billable, quarterOf, billing, inForfait, pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
+  return { nextDue, followUps, invoiceMonth, billable, quarterOf, billing, inForfait, pad, ymd, parse, addDays, dow, mondayOf, weekDays, isoWeek, ym, addMonths, monthsBetween, inSeason, isPeak, num, round, parseGps, km, travel, toMin, schedule, bestOrder, doseStep, doseFixed, drainPct, fmtQty, toSaleQty, packsFor, freqFor, weekOfMonth, status, planWeek, trends, equipDue, equipStatus, csv, vat };
 })();
 </script>
 
@@ -1200,7 +1243,7 @@ async function copy(text) {
 }
 
 /* ---------- Stockage local (IndexedDB) ---------- */
-const APP_VERSION = '1.27.0';
+const APP_VERSION = '1.28.0';
 const LocalDB = (() => {
   const NAME = 'tournee-piscines';
   let idb = null;
@@ -2277,6 +2320,16 @@ function openPauseEdit(id) {
   });
   el.querySelector('[data-v="del"]').addEventListener('click', async e => { e.currentTarget.blur(); closeSheet(); await run(del('stops', id), 'Pause supprimée'); });
 }
+/** Opérations qui recalent (ou créent) les passages suivants d’un client au mois ou aux 2 semaines, et le texte à afficher */
+function followOps(s, date) {
+  const list = L.followUps(s, date, S.pools[s.poolId], Object.values(S.stops), settings(), today());
+  const ops = list.map(n => {
+    const ex = dayStops(n.date).filter(x => x.id !== n.id), order = ex.length ? Math.max(...ex.map(x => x.order ?? 0)) + 1 : 0;
+    return n.id ? upd('stops', n.id, { date: n.date, due: n.due, order })
+      : put('stops', uid(), { poolId: s.poolId, date: n.date, due: n.due, type: 'entretien', priority: false, status: 'prevu', order, createdAt: Date.now() });
+  });
+  return { ops, text: list.length ? ` · passage suivant : ${dayLabel(list[0].date, true)}` : '' };
+}
 async function moveStop(id, date, index) {
   const s = S.stops[id]; if (!s) return;
   const list = dayStops(date).filter(x => x.id !== id);
@@ -2287,7 +2340,8 @@ async function moveStop(id, date, index) {
     if (x.id === id) { if (x.date !== date || x.order !== i) ops.push(upd('stops', id, { date, order: i })); }
     else if (x.order !== i) ops.push(upd('stops', x.id, { order: i }));
   });
-  if (ops.length) await run(ops, date !== s.date ? `Déplacé au ${dayLabel(date, true)}` : null);
+  const next = followOps(s, date); ops.push(...next.ops);
+  if (ops.length) await run(ops, date !== s.date ? `Déplacé au ${dayLabel(date, true)}${next.text}` : null);
 }
 async function optimizeDay(date) {
   const st = settings(), all = dayStops(date), list = all.filter(s => !isPause(s));
@@ -3029,6 +3083,8 @@ function openValidation(stopId) {
     ops.push(...costCatalogOps(costEdits)); // prix d’achat saisi ici → reporté dans Réglages
     $$('input[data-bring]', f).forEach(i => { if (i.checked) ops.push(upd('needs', i.dataset.bring, { deliveredAt: date, deliveredVisit: vid })); });
     ops.push(upd('stops', s.id, { status: 'fait', visitId: vid, date, type: state.type, label: ent ? null : label, ...(g2 ? { guest: g2 } : {}) }));
+    const next = ent && !guest ? followOps(s, date) : { ops: [], text: '' }; // validé un autre jour que prévu
+    ops.push(...next.ops);
     const poolPatch = {};
     const old = p.pendingNote && p.pendingNote.text ? p.pendingNote : null;
     const keepOld = old && !(f.elements.noteDone && f.elements.noteDone.checked);
@@ -3042,7 +3098,7 @@ function openValidation(stopId) {
     }
     if (!guest && Object.keys(poolPatch).length) ops.push(upd('pools', p.id, poolPatch));
     const btn = el.querySelector('[data-v="save"]'); btn.disabled = true; btn.textContent = 'Enregistrement…';
-    const ok = await run(ops, autoNeeds.length ? `Passage validé · ${autoNeeds.map(n => `${n.qty} × ${n.unit} de ${n.name}`).join(', ')} à prévoir` : 'Passage validé');
+    const ok = await run(ops, autoNeeds.length ? `Passage validé · ${autoNeeds.map(n => `${n.qty} × ${n.unit} de ${n.name}`).join(', ')} à prévoir` : `Passage validé${next.text}`);
     if (ok) { closeSheet(); if ((settings().report || {}).auto !== false) openReport(vid, { id: vid, ...visit }); } else { btn.disabled = false; btn.textContent = 'Valider le passage'; }
   }
 }
@@ -3274,7 +3330,7 @@ function viewPool(id) {
   const curM = +today().slice(5, 7);
   const fm = MONTHS_S.map((m, i) => L.freqFor(p, `2000-${L.pad(i + 1)}-15`));
   const monthGrid = `<div class="monthfreq">${MONTHS_S.map((m, i) => `<div class="${i + 1 === curM ? 'cur' : ''}"><span>${m}</span><b>${freqShort(fm[i])}</b></div>`).join('')}</div>`;
-  const freqNotes = [fm.includes(0.25) ? `1 par mois : ${+p.monthWeek > 1 ? (+p.monthWeek) + 'e' : '1re'} semaine du mois` : '', fm.includes(0.5) ? `1 toutes les 2 semaines : semaines ${+p.parity ? 'impaires' : 'paires'}` : ''].filter(Boolean).join(' · ');
+  const freqNotes = [fm.includes(0.25) ? '1 par mois : un mois après le précédent' : '', fm.includes(0.5) ? '1 toutes les 2 semaines : 14 jours après le précédent' : ''].filter(Boolean).join(' · ');
   const dims = p.dims && (p.dims.L || p.dims.l) ? `${nf(p.dims.L, 2)} × ${nf(p.dims.l, 2)} m, prof. moy. ${nf(p.dims.p, 2)} m` : '';
   const acc = p.access || {};
   const eq = (p.equipment || []).map((e, i) => {
@@ -3363,8 +3419,8 @@ function openPoolForm(id) {
           <label class="f"><small>Tout régler d’un coup</small><select id="freq-all"><option value="">Choisir une fréquence pour les 12 mois…</option>${fopts('')}</select></label>
           <div class="mgrid12">${MONTHS_S.map((m, i) => `<label class="f"><span>${m}</span><select name="fm${i}" aria-label="${MONTHS[i]}">${fopts(fbm[i], true)}</select></label>`).join('')}</div>
         </div>
-        <label class="f" id="mweek" ${fbm.includes(0.25) ? '' : 'hidden'}><span>1 par mois : quelle semaine du mois ?</span><select name="monthWeek">${[1, 2, 3, 4].map(n => `<option value="${n}" ${(+p.monthWeek || 1) === n ? 'selected' : ''}>${n === 1 ? '1re' : n + 'e'} semaine</option>`).join('')}</select></label>
-        <label class="f" id="parity" ${fbm.includes(0.5) ? '' : 'hidden'}><span>Toutes les 2 semaines : quelles semaines ?</span><select name="parity"><option value="0" ${!+p.parity ? 'selected' : ''}>Semaines paires</option><option value="1" ${+p.parity ? 'selected' : ''}>Semaines impaires</option></select><small>Cette semaine est la semaine ${wk} (${wk % 2 ? 'impaire' : 'paire'}).</small></label>
+        <label class="f" id="mweek" ${fbm.includes(0.25) ? '' : 'hidden'}><span>1 par mois : quelle semaine pour le 1er passage ?</span><select name="monthWeek">${[1, 2, 3, 4].map(n => `<option value="${n}" ${(+p.monthWeek || 1) === n ? 'selected' : ''}>${n === 1 ? '1re' : n + 'e'} semaine</option>`).join('')}</select><small>Ensuite, chaque passage tombe un mois après le précédent.</small></label>
+        <label class="f" id="parity" ${fbm.includes(0.5) ? '' : 'hidden'}><span>Toutes les 2 semaines : quelles semaines pour commencer ?</span><select name="parity"><option value="0" ${!+p.parity ? 'selected' : ''}>Semaines paires</option><option value="1" ${+p.parity ? 'selected' : ''}>Semaines impaires</option></select><small>Cette semaine est la semaine ${wk} (${wk % 2 ? 'impaire' : 'paire'}). Ensuite, chaque passage se compte depuis le précédent.</small></label>
         ${futureStops.length ? `<label class="check callout" id="freq-reset" hidden><input type="checkbox" name="freqReset" checked> Retirer les ${futureStops.length} passage${futureStops.length > 1 ? 's' : ''} d’entretien déjà planifié${futureStops.length > 1 ? 's' : ''} à partir d’aujourd’hui. Ils ont été calculés avec l’ancienne fréquence : relance « Remplir la semaine » ensuite.</label>` : ''}
         <div class="f"><span>Jours préférés <small>(aucun = tous les jours de tournée)</small></span><div class="daypick">${[1, 2, 3, 4, 5, 6, 7].map(d => `<label><input type="checkbox" name="prefDays" value="${d}" ${(p.prefDays || []).map(Number).includes(d) ? 'checked' : ''}><span>${DOW[d]}</span></label>`).join('')}</div></div>
         <div class="grid2"><label class="f"><span>Durée d’entretien (min)</span><input name="duration" inputmode="numeric" value="${esc(p.duration ?? '')}"></label><label class="f"><span>Prix du passage (${priceLabel()})</span><input name="price" inputmode="decimal" value="${esc(p.price ?? '')}"></label></div>
@@ -4763,7 +4819,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 $('#update').addEventListener('click', () => location.reload());
 // Tests automatiques : accès aux internes, seulement si la page de test l'a demandé avant le chargement
-if (typeof window.__tourneeTest === 'function') window.__tourneeTest({ S, UI, Cloud, LocalDB, render, schedule, settings, scheduleFor, dayStartFor, setDayStart, today, openQuote, openQuoteReady, quotePdf, quoteMessage, quotePeriod, freqFromSchedule, normClientName, macOrg, macQuotes, quoteFiles });
+if (typeof window.__tourneeTest === 'function') window.__tourneeTest({ openStop, S, UI, Cloud, LocalDB, render, schedule, settings, scheduleFor, dayStartFor, setDayStart, today, openQuote, openQuoteReady, quotePdf, quoteMessage, quotePeriod, freqFromSchedule, normClientName, macOrg, macQuotes, quoteFiles });
 })();
 </script>
 </body>
